@@ -1,4 +1,4 @@
-import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, reveal } from './shared.js';
+import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, MAX_REPAIR_PHOTO_MB, repairPhotoSize, reveal } from './shared.js';
 import { installMobilePickers } from './mobile-picker.js';
 import { staffPage } from './staff.js';
 import { readRecentReports, rememberReport, clearRecentReports, trackingPath } from './tracking.js';
@@ -44,7 +44,7 @@ function reportPage() {
           <div class="field full" id="other-symptom-field" hidden><label for="other-symptom">อธิบายอาการเพิ่มเติม <span class="required">*</span></label><textarea id="other-symptom" rows="2" maxlength="250" placeholder="เช่น โคมหลุดจากแขนเสา" aria-describedby="other-symptom-error"></textarea><span id="other-symptom-error" class="field-error" role="status"></span></div>
           <div class="field"><label for="contact-type"><span class="section-number" aria-hidden="true">3</span> ช่องทางติดต่อ</label><select id="contact-type" name="contactType" aria-describedby="contact-help"><option value="none">ติดตามผ่านลิงก์เท่านั้น</option><option value="phone">เบอร์โทรศัพท์</option><option value="line">LINE ID</option><option value="email">อีเมล</option></select><span class="field-note" id="contact-help">ทุกเรื่องจะได้รับลิงก์ติดตามหลังส่งสำเร็จ เลือกเบอร์โทร LINE หรืออีเมล หากต้องการให้ติดต่อกลับ</span></div>
           <div class="field" id="contact-value-field" hidden><label for="contact-value" id="contact-value-label">เบอร์โทรศัพท์</label><input class="input" id="contact-value" name="contactValue" autocomplete="tel" inputmode="tel" placeholder="เบอร์ที่ติดต่อได้" aria-describedby="contact-error"><span id="contact-error" class="field-error" role="status"></span></div>
-          <div class="field full"><span class="label"><span class="section-number" aria-hidden="true">4</span> รูปประกอบ <span class="muted small">(ถ้ามี)</span></span><div class="upload"><p class="field-note photo-privacy" id="photo-privacy">รูปจะปรากฏบนหน้าสาธารณะ กรุณาหลีกเลี่ยงใบหน้า เอกสาร และข้อมูลบัญชี</p><input aria-describedby="photo-privacy" class="visually-hidden" id="photo" aria-label="เลือกรูปจุดที่เสีย" name="photo" type="file" accept="image/jpeg,image/png,image/webp"><input class="visually-hidden" id="camera" aria-label="ถ่ายรูปจุดที่เสีย" aria-describedby="photo-privacy" type="file" accept="image/*" capture="environment"><label class="upload-button" for="camera">${uiIcon('camera')}ถ่ายรูป</label><label class="upload-button" for="photo">${uiIcon('image')}เลือกรูป</label><span class="upload-info"><span id="photo-name" role="status">ยังไม่ได้เลือกรูป</span> · JPG, PNG หรือ WebP สูงสุด 25 MB</span><div id="photo-preview" hidden><button class="button ghost small" id="remove-photo" type="button">เอารูปออก</button></div></div></div>
+          <div class="field full"><span class="label"><span class="section-number" aria-hidden="true">4</span> รูปประกอบ <span class="muted small">(ถ้ามี)</span></span><div class="upload"><p class="field-note photo-privacy" id="photo-privacy">รูปจะปรากฏบนหน้าสาธารณะ กรุณาหลีกเลี่ยงใบหน้า เอกสาร และข้อมูลบัญชี</p><input aria-describedby="photo-privacy" class="visually-hidden" id="photo" aria-label="เลือกรูปจุดที่เสีย" name="photo" type="file" accept="image/jpeg,image/png,image/webp"><input class="visually-hidden" id="camera" aria-label="ถ่ายรูปจุดที่เสีย" aria-describedby="photo-privacy" type="file" accept="image/*" capture="environment"><label class="upload-button" for="camera">${uiIcon('camera')}ถ่ายรูป</label><label class="upload-button" for="photo">${uiIcon('image')}เลือกรูป</label><span class="upload-info"><span id="photo-name" role="status">ยังไม่ได้เลือกรูป</span> · JPG, PNG หรือ WebP ต้นฉบับไม่เกิน ${MAX_REPAIR_PHOTO_MB} MB</span><div id="photo-preview" hidden><button class="button ghost small" id="remove-photo" type="button">เอารูปออก</button></div></div></div>
           <div class="report-summary full" id="report-summary" role="status"><strong>สรุปก่อนส่ง</strong><span>เลือกเสาและอาการเพื่อดูข้อมูลที่กรอก</span></div>
         </div>
         <div id="form-error" class="field-error" role="alert"></div>
@@ -85,7 +85,7 @@ function reportPage() {
   const selectPhoto = async event => {
     const file = event.target.files[0]; if (!file) return;
     const generation = ++photoGeneration; reportPhoto = ''; photoFailed = false; photoPending = true; $('#photo-preview').hidden = true; $('#preview-image')?.remove(); $('#photo-name').textContent = 'กำลังย่อรูป…';
-    try { const data = await photoData(file); if (generation !== photoGeneration) return; reportPhoto = data; const image = document.createElement('img'); image.id = 'preview-image'; image.alt = 'รูปจุดที่เสียที่เลือกไว้'; image.src = data; $('#photo-preview').prepend(image); $('#photo-preview').hidden = false; $('#photo-name').textContent = 'รูปพร้อมส่ง · ย่อรูปแล้ว'; reveal($('#photo-preview')); }
+    try { const data = await photoData(file); if (generation !== photoGeneration) return; reportPhoto = data; const image = document.createElement('img'); image.id = 'preview-image'; image.alt = 'รูปจุดที่เสียที่เลือกไว้'; image.src = data; $('#photo-preview').prepend(image); $('#photo-preview').hidden = false; $('#photo-name').textContent = `รูปพร้อมส่ง · หลังย่อ ${repairPhotoSize(data)}`; reveal($('#photo-preview')); }
     catch (error) { if (generation === photoGeneration) { photoFailed = true; $('#photo-name').textContent = error.message + ' หรือกดเอารูปออกเพื่อส่งโดยไม่แนบรูป'; $('#photo-preview').hidden = false; } }
     finally { if (generation === photoGeneration) { photoPending = false; summary(); } }
   };
@@ -191,16 +191,31 @@ async function submitReport(event) {
   }
 }
 
+function publicReportCards(rows, { community = false, compact = true } = {}) {
+  return `<div class="record-list public-record-list">
+    ${rows.map(row => {
+      const detail = community
+        ? `${esc(row.symptom)} · ${date(row.at)}`
+        : `ส่งเมื่อ ${date(row.at)}${compact ? '' : ` · เลขเรื่อง ${esc(row.id)}`}`;
+      return `<a class="record" href="${trackingPath(row.id)}">
+        <strong class="record-title number">${esc(row.pole)}</strong>
+        <span class="record-detail">${detail}</span>
+        ${community ? badge(row.status) : `<span class="record-arrow" aria-hidden="true">${uiIcon('arrowRight',18)}</span>`}
+      </a>`;
+    }).join('')}
+  </div>`;
+}
+
 async function boardPage() {
   document.title = 'ความคืบหน้าการซ่อม · LightFix';
-  shell(`<section class="shell page"><h1 class="page-title">งานซ่อมในชุมชน</h1><p class="lead">ดูเรื่องแจ้งไฟถนนและสถานะล่าสุด ข้อมูลผู้แจ้งจะไม่แสดงที่นี่</p><div class="toolbar"><label class="eyeless" for="board-pole">กรองด้วยหมายเลขเสา</label><input id="board-pole" class="input" placeholder="ค้นหาเสา เช่น T0001"><button class="button outline" id="board-search">${uiIcon('search',18)}ค้นหา</button><button class="button ghost" id="board-clear">แสดงทั้งหมด</button></div><div id="board-list" class="record-list"><p class="loading" role="status">กำลังโหลดรายการ…</p></div></section>`, 'board');
+  shell(`<section class="shell page"><h1 class="page-title">งานซ่อมในชุมชน</h1><p class="lead">ดูเรื่องแจ้งไฟถนนและสถานะล่าสุด ข้อมูลผู้แจ้งจะไม่แสดงที่นี่</p><div class="toolbar"><label class="eyeless" for="board-pole">กรองด้วยหมายเลขเสา</label><input id="board-pole" class="input" placeholder="ค้นหาเสา เช่น T0001"><button class="button outline" id="board-search">${uiIcon('search',18)}ค้นหา</button><button class="button ghost" id="board-clear">แสดงทั้งหมด</button></div><div id="board-list" aria-live="polite"><p class="loading" role="status">กำลังโหลดรายการ…</p></div></section>`, 'board');
   const list = $('#board-list');
   const requests = createLatestRequest();
   async function load() {
     const pole = getPole($('#board-pole').value);
     list.innerHTML = '<p class="loading" role="status">กำลังโหลดรายการ…</p>';
     await requests.run(() => api(`/api/reports${pole ? `?pole=${encodeURIComponent(pole)}` : ''}`), rows => {
-      list.innerHTML = rows.length ? rows.map(r => `<a class="record" href="/track?id=${esc(r.id)}"><span class="record-title number">${esc(r.pole)}</span><span class="record-detail">${esc(r.symptom)} · ${date(r.at)}</span>${badge(r.status)}</a>`).join('') : '<div class="empty">ยังไม่มีเรื่องแจ้งในรายการนี้ <a href="/">แจ้งไฟเสีย</a></div>';
+      list.innerHTML = rows.length ? publicReportCards(rows, { community: true }) : '<div class="empty">ยังไม่มีเรื่องแจ้งในรายการนี้ <a href="/">แจ้งไฟเสีย</a></div>';
     }, error => showError(list, error));
   }
   $('#board-search').addEventListener('click', load);
@@ -238,7 +253,7 @@ function renderRecentReports(target, hideEmpty = false, compact = false) {
   const rows = readRecentReports();
   if (!rows.length && hideEmpty) { target.hidden = true; return; }
   target.hidden = false;
-  target.innerHTML = `<div class="section-head"><h2 class="section-heading">เรื่องล่าสุดในอุปกรณ์นี้</h2>${rows.length ? `<button class="button outline small" id="clear-recent" type="button">${compact ? 'ล้างประวัติ' : 'ล้างประวัติในอุปกรณ์นี้'}</button>` : ''}</div><p class="small muted">${compact ? 'เก็บเลขเรื่องในเครื่องนี้ไม่เกิน 30 วัน' : 'เก็บเฉพาะเลขเรื่อง หมายเลขเสา และเวลาที่ส่ง ไม่เกิน 10 เรื่อง ภายใน 30 วัน ไม่เก็บข้อมูลติดต่อหรือรูปในประวัตินี้ การล้างประวัติไม่ยกเลิกเรื่องแจ้ง'}</p>${rows.length ? `<div class="record-list">${rows.map(row => `<a class="record" href="${trackingPath(row.id)}"><strong class="record-title number">${esc(row.pole)}</strong>${compact ? `<span class="record-arrow" aria-hidden="true">${uiIcon('arrowRight',18)}</span>` : '<span>ดูสถานะ</span>'}<span class="record-detail">ส่งเมื่อ ${date(row.at)}${compact ? '' : ` · เลขเรื่อง ${esc(row.id)}`}</span></a>`).join('')}</div>` : '<p class="empty">ยังไม่มีเรื่องที่บันทึกไว้ในเบราว์เซอร์นี้ หากส่งจากเครื่องอื่น ให้เปิดลิงก์ติดตามที่เก็บไว้</p>'}<p class="small muted">${compact ? 'การล้างประวัติไม่ยกเลิกเรื่องแจ้ง' : 'หากใช้เครื่องร่วมกับผู้อื่น ให้ล้างประวัติหลังใช้งาน'}</p>`;
+  target.innerHTML = `<div class="section-head"><h2 class="section-heading">เรื่องล่าสุดในอุปกรณ์นี้</h2>${rows.length ? `<button class="button outline small" id="clear-recent" type="button">${compact ? 'ล้างประวัติ' : 'ล้างประวัติในอุปกรณ์นี้'}</button>` : ''}</div><p class="small muted">${compact ? 'เก็บเลขเรื่องในเครื่องนี้ไม่เกิน 30 วัน' : 'เก็บเฉพาะเลขเรื่อง หมายเลขเสา และเวลาที่ส่ง ไม่เกิน 10 เรื่อง ภายใน 30 วัน ไม่เก็บข้อมูลติดต่อหรือรูปในประวัตินี้ การล้างประวัติไม่ยกเลิกเรื่องแจ้ง'}</p>${rows.length ? publicReportCards(rows, { compact }) : '<p class="empty">ยังไม่มีเรื่องที่บันทึกไว้ในเบราว์เซอร์นี้ หากส่งจากเครื่องอื่น ให้เปิดลิงก์ติดตามที่เก็บไว้</p>'}<p class="small muted">${compact ? 'การล้างประวัติไม่ยกเลิกเรื่องแจ้ง' : 'หากใช้เครื่องร่วมกับผู้อื่น ให้ล้างประวัติหลังใช้งาน'}</p>`;
   $('#clear-recent')?.addEventListener('click', () => {
     if (!clearRecentReports()) { toast('ล้างประวัติไม่ได้ กรุณาตรวจการอนุญาตเก็บข้อมูลของเบราว์เซอร์'); return; }
     renderRecentReports(target, hideEmpty, compact); toast('ล้างประวัติในอุปกรณ์นี้แล้ว เรื่องแจ้งยังอยู่ในระบบ');

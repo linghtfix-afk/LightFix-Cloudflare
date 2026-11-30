@@ -23,13 +23,25 @@ colors:
   working: "#dceafa"
   working-ink: "#155786"
   subtle: "#e6ebe3"
+  surface-tint: "#e7efeb"
+  surface-hover: "#f3f7f4"
+  surface-quiet: "#f9fbf7"
+  field-line: "#768d89"
+  deep-line: "#768d89"
+  on-deep: "#edf5f1"
+  gold-hover: "#ffe078"
+  gold-line: "#be9700"
+  danger-soft: "#fff0ed"
+  danger-selected: "#ffe6df"
+  danger-line: "#d99f94"
+  danger-ink: "#8b2720"
 typography:
   wordmark:
-    fontFamily: "Urbanist, PlexThai, Noto Sans Thai, sans-serif"
-    fontSize: "1.55rem"
-    fontWeight: 800
+    fontFamily: "LightFixLogo, sans-serif"
+    fontSize: "1.95rem"
+    fontWeight: 750
     lineHeight: 1
-    letterSpacing: "-.035em"
+    letterSpacing: "-.01em"
   display:
     fontFamily: "PlexThai, Noto Sans Thai, sans-serif"
     fontSize: "2.1rem"
@@ -112,7 +124,9 @@ components:
 
 **Creative North Star: “ศูนย์ประสานงาน” (Coordination Centre).** A calm Thai-first workspace connects a numbered streetlight, readable repair status, and the next action. The eight user-supplied mobile mockups received 10 November 2026 are the visual authority for reporting, My Work, available work, pending management, pole registry, pole detail, repair history and accounts. Desktop expands their hierarchy into useful columns.
 
-Deep teal headings and header anchor a warm pale working ground. White rounded records, generous fields, orange waiting states, mint completed states and blue active states support quick scanning. Yellow remains the brand and primary-action cue. Original interface fonts, animation behavior, functions and data are binding preservation constraints. The user-approved logo update of 10 November supersedes the earlier bulb/wordmark.
+Deep teal headings and header anchor a warm pale working ground. White rounded records, generous fields, orange waiting states, mint completed states and blue active states support quick scanning. Yellow remains the brand and primary-action cue. The approved lowercase Nunito wordmark sits beside a gold bolt bulb. IBM Plex Sans Thai, reduced-motion behavior, functions and data remain binding preservation constraints.
+
+The shared color system uses four visual anchors: deep teal, action yellow, a pale working ground and white records. Text, borders and surface tints are derived from those anchors. Orange, blue, mint and red appear only where a work state or hazard needs a distinct meaning; they retain a written label or icon. The same tokens serve public, technician and admin views, including chat and transient controls.
 
 **Key Characteristics:**
 
@@ -141,18 +155,21 @@ Deep teal headings and header anchor a warm pale working ground. White rounded r
 - **Working Ground**, **White Surface** and **Record Line:** page, records and dividers.
 - **Subtle Ground:** segmented-switch tracks, footer and mobile report summary.
 - **Control Line** and **Selected Line:** retained base control and selected-symptom strokes; reference-styled fields use a gray-green stroke, strengthened to teal for pole entry/search.
+- **Surface Tint**, **Surface Hover** and **Surface Quiet:** consistent pale teal neutrals for footers, hover rows and empty states. **On Deep** is the readable light text on dark teal; **Deep Line** separates dark areas.
+- **Field Line** marks input edges. **Gold Hover** and **Gold Line** keep yellow actions within the same family.
+- **Danger Soft**, **Danger Selected**, **Danger Line** and **Danger Ink** keep warnings and hazardous symptom choices in one red family.
 
 **The Status Words Rule.** Pair status color with readable words or an explicit count label; do not rely on color alone.
 
 ## Typography
 
 
-**Wordmark:** User-approved lowercase `lightfix`, self-hosted Nunito variable at 750 weight, with white `light` and gold `fix` (#d4aa00). Live HTML text remains separate from the inline SVG white location pin and gold outline bulb; 1.8–1.95rem on phones and 2.2rem from 900px. **Interface:** Self-hosted IBM Plex Sans Thai (PlexThai), with Noto Sans Thai and sans-serif fallbacks.
+**Wordmark:** User-approved lowercase `lightfix`, self-hosted Nunito variable at 750 weight, with white `light` and gold `fix` (#f6c72c). Live HTML text remains separate from the inline SVG gold outline bulb and lightning bolt; 1.8–1.95rem on phones and 2.2rem from 900px. **Interface:** Self-hosted IBM Plex Sans Thai (PlexThai), with Noto Sans Thai and sans-serif fallbacks.
 
-Preload the regular and bold Thai faces and the Nunito wordmark. Font faces use `font-display: optional`: slow first visits retain a readable fallback instead of swapping text metrics after the page is already being read. Warm visits use the cached custom faces.
+Preload the regular and bold Thai faces and the Nunito wordmark. Thai font faces use `font-display: swap` so text renders while the fonts load and settles on the same typeface across visits. The Nunito wordmark uses `font-display: block`.
 
-- **Display:** Bold page titles, 2.1rem with a 1.3 line height; public reporting uses 2rem on phones and 2.5rem from 900px.
-- **Headline:** Bold section titles around 1.25–1.4rem; staff titles respond to context.
+- **Display:** Bold page titles in a shared fluid range from 1.625rem to 2rem, with a 1.35 line height.
+- **Headline:** Section titles use 1.25rem. Record titles use 1.25rem on phones and 1.5rem on wider screens. Supporting text uses 0.875rem.
 - **Body:** 16px / 1.6; introductory copy stays near 58ch on the report surface.
 - **Label:** Bold, approximately .96rem. Pole numbers and metric counts are prominent; counts use tabular numerals.
 
@@ -160,7 +177,7 @@ Preload the regular and bold Thai faces and the Nunito wordmark. Font faces use 
 
 ## Layout
 
-The shared shell is at most 1200px wide, with 20px side gutters below 900px and 28px above. The header is 64px tall on phones and 76px on desktop; its menu control remains present at both sizes. Staff work uses the existing desktop rail from 900px. Page content generally starts 30px below the header.
+The shared shell is at most 1600px wide, with 20px side gutters below 900px and 24–32px on desktop. Staff lists use full-width expandable cards. The public board and recent tracking history use one linked card per row. Tracking details and receipts use their extra width for repair details and next steps. Authentication forms retain a compact reading width. The header is 64px tall on phones and 76px on desktop; its menu control remains present at both sizes. Staff work uses the existing desktop rail from 900px. Page content generally starts 30px below the header.
 
 Public reporting stays a single-column four-section form on phones, with two-column ordinary symptom choices, full-width hazardous/other options, two photo-source buttons and a full-width yellow submit action. Four 6px completeness bars sit under the introduction. From 900px, a sticky white report overview sits beside the form, replacing the inline mobile summary; help sits at the upper right.
 
@@ -194,14 +211,14 @@ My Work uses two equal segments with counts; pole detail uses three. The selecte
 
 ### Navigation
 
-Use the approved white location pin with gold outline bulb beside the lowercase Nunito lightfix wordmark. The deep teal header has a right-aligned rounded menu button and an anchored teal menu. Public navigation, authenticated destinations, role indicators and sign-out retain their existing access and behavior; staff desktop navigation also uses the established rail. The pale footer uses teal links.
+Use the approved gold outline bulb with a lightning bolt beside the lowercase Nunito lightfix wordmark. The deep teal header has a right-aligned rounded menu button and an anchored teal menu. Public navigation, authenticated destinations, role indicators and sign-out retain their existing access and behavior; staff desktop navigation also uses the established rail. The pale footer uses teal links.
 
 ### Motion and feedback
 
 
-The focal moment is a signal becoming a report: the four slim report completeness segments fill as the user supplies the required fields; after a committed submission, the outline bulb draws and lights once over 620ms. These segments describe supplied information, not separate wizard pages or server validation. Submission and focus never wait for an animation.
+The focal moment is a signal becoming a report: the four slim report completeness segments fill as the user supplies the required fields; after a committed submission, the outline bulb draws and lights once over 780ms. These segments describe supplied information, not separate wizard pages or server validation. Submission and focus never wait for an animation.
 
-The shared header stays in reach while scrolling. Crossing 24px settles it into an inset, rounded deep-teal bar over 320ms; scrolling back restores the full-width header. Reduced Motion keeps the inset state without the spatial transition. Menus and choice/work dialogs settle from their anchor in 140–220ms, with native focus and Escape behavior unchanged. Local records appear with an 8px, 260ms settle when they enter the viewport; each record runs once and list staggering is capped at 100ms. Initially visible content is not held back. Staff tab headings acknowledge the change locally, while controls respond in 140–220ms and disclosures unfold over 200ms. Photo preview retains its 180ms fade. Interrupted Web Animations are canceled before replay, and active animations are canceled when the page is hidden or Reduce Motion is enabled. Reduced motion keeps short color/opacity feedback, skips spatial entrances and bulb strokes, retains completed segments and the static success bulb, and replaces the loading spinner with a static dot. No decorative loop runs on idle screens.
+The shared header stays in reach while scrolling. Crossing 24px settles it into an inset, rounded deep-teal bar over 460ms; scrolling back restores the full-width header. Reduced Motion keeps the inset state without the spatial transition. Menus and choice/work dialogs settle from their anchor in 220–330ms, with native focus and Escape behavior unchanged. Local records appear with an 8px, 390ms settle when they enter the viewport; each record runs once and list staggering is capped at 160ms. Initially visible content is not held back. Staff tab headings acknowledge the change locally, while controls respond in 200–320ms and disclosures unfold over 300ms. Photo preview uses a 280ms fade. Interrupted Web Animations are canceled before replay, and active animations are canceled when the page is hidden or Reduce Motion is enabled. Reduced motion keeps short color/opacity feedback, skips spatial entrances and bulb strokes, retains completed segments and the static success bulb, and replaces the loading spinner with a static dot. No decorative loop runs on idle screens.
 
 Page text has one rendered layer. Do not crossfade old and new document snapshots or animate the whole main text region during font loading. Keep motion on local controls, photo feedback and the committed success state.
 
@@ -223,7 +240,7 @@ Page text has one rendered layer. Do not crossfade old and new document snapshot
 
 ## Approved logo — 10 November 2026
 
-User screenshot is authoritative for the new logo: white outlined location pin, gold bulb, lowercase white light and gold fix. Implement with inline SVG paths and live HTML text, never a screenshot or raster image. Only the logo font changes; Thai interface typography, motion and workflow remain intact. The favicon uses the same vector symbol.
+The approved logo uses a gold outline bulb with a lightning bolt, lowercase white light and gold fix. Implement with inline SVG paths and live HTML text, never a screenshot or raster image. Thai interface typography, motion and workflow remain intact. The favicon uses the same vector symbol.
 
 
 ## Approved receipt and public tracking — 12 November 2026

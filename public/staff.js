@@ -3,16 +3,16 @@ import { mountChat } from './chat.js';
 import { mountPresence } from './staff-presence.js';
 import { syncMobilePicker } from './mobile-picker.js';
 import { groupReports, groupQueueReports, readFilters, queueReports } from './workflow.js';
-import { submitStaffForm, readWorkDraft, saveWorkDraft, selectPoleReports } from './staff-forms.js';
-import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, enhancePasswordFields, reveal, settle } from './shared.js';
+import { overviewCard, cancelWorkButton } from './overview-card.js';
+import { submitStaffForm, readWorkDraft, saveWorkDraft } from './staff-forms.js';
+import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, MAX_REPAIR_PHOTO_MB, repairPhotoSize, enhancePasswordFields, reveal, settle } from './shared.js';
 import { uiIcon } from './ui-icons.js';
 
 let stopChat = () => {};
 let stopPresence;
 let workspaceProfile;
-const state = { role: '', tab: 'overview', data: null, selected: new Set() };
+const state = { role: '', tab: 'overview', data: null };
 const roleLabel = role => role === 'admin' ? 'เจ้าหน้าที่' : 'ช่างไฟฟ้า';
-const contactLabel = type => ({ phone: 'โทรศัพท์', line: 'LINE', email: 'อีเมล', name: 'ชื่อ' })[type] || 'ข้อมูลผู้แจ้ง';
 const base = () => state.role === 'admin' ? '/api/admin' : '/api';
 
 function focusViewHeading() {
@@ -24,7 +24,7 @@ function focusViewHeading() {
 }
 
 export async function staffPage(role) {
-  state.role = role; state.tab = role === 'technician' ? 'mywork' : 'overview'; state.selected.clear();
+  state.role = role; state.tab = role === 'technician' ? 'mywork' : 'overview';
   if (new URLSearchParams(location.search).get('view') === 'messages') state.tab = 'messages';
   document.title = `${roleLabel(role)} · LightFix`;
   shell(`<section class="shell page"><div id="staff-root"><p class="loading" role="status">กำลังตรวจการเข้าสู่ระบบ…</p></div></section>`, role);
@@ -35,6 +35,7 @@ export async function staffPage(role) {
     await loadWorkspace();
   } catch (error) {
     if (error.code === 'LOGIN_REQUIRED') loginPage();
+    else if (error.code === 'LOGIN_LOCKED') loginPage(error.message);
     else if (error.code === 'FORBIDDEN') {
       const other = role === 'admin' ? 'technician' : 'admin';
       $('#staff-root').innerHTML = `<div class="login-wrap panel"><h1>บัญชีนี้อยู่ในพื้นที่${roleLabel(other)}</h1><p class="muted">เปิดพื้นที่ของบัญชีปัจจุบัน หรือออกจากระบบเพื่อใช้บัญชีอื่น</p><div class="actions"><a class="button primary" href="/${other}">ไปพื้นที่${roleLabel(other)}</a><button class="button outline" id="switch-account">ใช้บัญชีอื่น</button></div></div>`;
@@ -121,7 +122,7 @@ function renderWorkspace() {
   stopChat();
   workspaceProfile?.destroy();
   const data = state.data, admin = state.role === 'admin';
-  const primary = admin ? [['overview','งานรอ'],['reports','คิวงาน'],['jobs','กำลังซ่อม'],['messages','ข้อความ']] : [['mywork','งานของฉัน'],['reports','คิวงานที่รับได้'],['messages','ข้อความ']];
+  const primary = admin ? [['overview','งานรอ'],['reports','คิวงาน'],['jobs','กำลังซ่อม'],['messages','ข้อความ']] : [['mywork','งานของฉัน'],['reports','รับงาน'],['messages','ข้อความ']];
   const secondary = admin ? [['poles','ข้อมูลเสา'],['users','บัญชีผู้ใช้'],['history','ประวัติซ่อม'],['line','แจ้งเตือน LINE']] : [['poles','ข้อมูลเสา'],['history','ประวัติซ่อม']];
   const tabIcons={overview:'work',reports:'list',jobs:'wrench',mywork:'work',messages:'chat',poles:'location',users:'users',history:'history',line:'bell'};
   const buttons = tabs => tabs.map(([key,label]) => `<button type="button" data-tab="${key}" ${state.tab === key ? 'aria-current="page"' : ''}>${uiIcon(tabIcons[key],20)}<span>${label}</span></button>`).join('');
@@ -149,9 +150,14 @@ function renderWorkspace() {
   focusViewHeading();
 }
 function navigateTab(tab) {
+  if (tab === 'reports' && state.role === 'technician') {
+    state.reportStatus = '0';
+    state.reportQuery = '';
+    saveFilters();
+  }
   const leavingChat = state.tab === 'messages' && tab !== 'messages';
-  if (leavingChat) { state.tab = tab; state.selected.clear(); return loadWorkspace(); }
-  state.tab = tab; state.selected.clear(); renderWorkspace();
+  if (leavingChat) { state.tab = tab; return loadWorkspace(); }
+  state.tab = tab; renderWorkspace();
   settle($('#staff-content h1'));
 }
 
@@ -186,7 +192,7 @@ function dialog(html) {
 async function action(path, data, success, onSaved) {
   const pole = data.pole || state.data.jobs.find(job => path.includes(job.id))?.pole;
   await post(path, pole ? workPayload(pole, data) : data);
-  onSaved?.(); toast(success); state.selected.clear();
+  onSaved?.(); toast(success);
   $('#task-dialog')?.close();
   // A failed refresh does not turn an already committed write into a failed save.
   try {
@@ -261,7 +267,7 @@ function attachDraft(form, type, job) {
   const input = control(form,'photo'), preview = form.querySelector('[data-photo-preview]'), preparation = form.querySelector('[data-photo-status]');
   let generation = 0;
   const resetPhoto = () => { generation++; delete form.dataset.preparing; if (!input) return; input.value=''; input.required=true; preview.hidden=true; preview.querySelector('img')?.remove(); if (preparation) preparation.textContent=''; };
-  const displayPhoto = () => { if (!input) return; const photo=draftPhotos.get(key); input.required=!photo; preview.hidden=!photo; preview.querySelector('img')?.remove(); if(photo) { const image=document.createElement('img'); image.alt='ตัวอย่างรูปหลังซ่อมที่เตรียมส่ง'; image.src=photo.data; preview.prepend(image); preview.querySelector('figcaption').textContent=photo.name; } };
+  const displayPhoto = () => { if (!input) return; const photo=draftPhotos.get(key); input.required=!photo; preview.hidden=!photo; preview.querySelector('img')?.remove(); if(photo) { const image=document.createElement('img'); image.alt='ตัวอย่างรูปหลังซ่อมที่เตรียมส่ง'; image.src=photo.data; preview.prepend(image); preview.querySelector('figcaption').textContent=`${photo.name} · หลังย่อ ${repairPhotoSize(photo.data)}`; } };
   displayPhoto();
   input?.addEventListener('change',async()=>{
     const file=input.files[0], version=++generation, submit=form.querySelector('button:not([type="button"])');
@@ -277,140 +283,165 @@ function attachDraft(form, type, job) {
 
 function overview() {
   const d=state.data, waiting=groupReports(d.reports.filter(r=>r.status===0),d.jobs,d.users||[],d.poles), active=groupReports(d.reports.filter(r=>r.status===1),d.jobs,d.users||[],d.poles), groups=[...waiting,...active];
-  content(`<h1>งานรอจัดการ</h1><p class="muted">ดูงานรายเสา แล้วมอบหมายหรือติดตามการซ่อม</p><div class="metric-row"><div class="metric"><strong>${waiting.length}</strong><span>เสารอเริ่มงาน</span><span>${waiting.reduce((n,g)=>n+g.reports.length,0)} เรื่องแจ้ง</span></div><div class="metric"><strong>${active.length}</strong><span>เสากำลังซ่อม</span><span>${active.reduce((n,g)=>n+g.reports.length,0)} เรื่องแจ้ง</span></div><div class="metric"><strong>${d.notifications.filter(n=>!n.read_at).length+(d.chat_unread||0)}</strong><span>ข้อความยังไม่อ่าน</span></div></div><section class="staff-section"><div class="section-head"><h2>เรื่องที่ต้องดำเนินการ</h2><button class="button outline small" data-queue>เปิดคิวทั้งหมด</button></div>${groups.length ? `<div class="work-grid">${[...waiting,...active].slice(0,8).map(groupCard).join('')}</div>` : '<div class="empty">ยังไม่มีเสาที่ต้องดำเนินการ</div>'}</section>`);
+  const viewer = { viewerId: d.user.id, viewerName: d.user.name };
+  content(`<h1>งานรอจัดการ</h1><p class="muted">ดูงานรายเสาและติดตามสถานะการซ่อม</p><div class="metric-row"><div class="metric"><strong>${waiting.length}</strong><span>เสารอเริ่มงาน</span><span>${waiting.reduce((n,g)=>n+g.reports.length,0)} เรื่องแจ้ง</span></div><div class="metric"><strong>${active.length}</strong><span>เสากำลังซ่อม</span><span>${active.reduce((n,g)=>n+g.reports.length,0)} เรื่องแจ้ง</span></div><div class="metric"><strong>${d.notifications.filter(n=>!n.read_at).length+(d.chat_unread||0)}</strong><span>ข้อความยังไม่อ่าน</span></div></div><section class="staff-section"><div class="section-head"><h2>เรื่องที่ต้องดำเนินการ</h2><button class="button outline small" data-queue>เปิดคิวทั้งหมด</button></div>${groups.length ? `<div class="overview-grid">${groups.slice(0,8).map(group=>overviewCard(group,{...viewer,active:active.includes(group)})).join('')}</div>` : '<div class="empty">ยังไม่มีเสาที่ต้องดำเนินการ</div>'}</section>`);
 }
 function jobGroup(job) {
-  const d=state.data, rows=d.reports.filter(report=>report.jobId===job.id || (report.pole===job.pole && report.status===1));
+  const d=state.data, rows=d.reports.filter(report => report.jobId === job.id && report.status === 1);
   return groupReports(rows,[job],d.users||[],d.poles)[0] || {pole:job.pole,reports:[],open:[],urgent:false,job,assignedId:job.assigned_user_id||job.technician_id,assignedName:'',location:d.poles.find(p=>p.pole===job.pole)?.location||'',dueAt:job.due_at,firstAt:job.started_at};
 }
-function groupCard(group) {
-  const job=group.job, admin=state.role==='admin';
-  const owner=group.assignedName || (group.assignedId===state.data.user.id ? state.data.user.name : group.assignedId ? 'มอบหมายแล้ว' : 'ยังไม่มอบหมาย');
-  const status=job?1:group.open[0]?.status??group.reports[0]?.status??0;
-  const count=group.reports.length;
-  const buttons=[admin&&group.open.length&&!job
-      ? `<button class="button primary" data-assign-pole="${esc(group.pole)}">มอบหมายช่าง</button>`
-      : `<button class="button outline" data-open-pole="${esc(group.pole)}">เปิดงานเสา ${esc(group.pole)}</button>`];
-  const details=group.reports.length?group.reports.map(report=>`<section class="complaint-detail"><div class="queue-report-heading"><h3>${esc(report.symptom)}</h3>${badge(report.status)}</div><p class="small muted">แจ้งเมื่อ ${date(report.at)}</p><p class="small">${contactLabel(report.contactType)}: ${esc(report.contactValue||'ไม่ได้ระบุ')}</p>${report.hasBefore?`<a class="work-photo-link" href="/media/${encodeURIComponent(report.id)}/before" target="_blank" rel="noopener"><img src="/media/${encodeURIComponent(report.id)}/before" loading="lazy" alt="รูปก่อนซ่อมเสา ${esc(group.pole)}"><span>เปิดรูปก่อนซ่อมขนาดเต็ม (แท็บใหม่)</span></a>`:`<p class="small muted queue-photo-empty">${uiIcon('image',20)} เรื่องนี้ไม่มีรูปก่อนซ่อม</p>`}</section>`).join(''):'<p class="small">ไม่พบรายละเอียดเรื่องแจ้งในรายการที่โหลด กรุณาโหลดงานล่าสุด</p>';
-  return `<article class="panel work-card queue-card" data-work-pole="${esc(group.pole)}">${group.urgent?`<div class="queue-alert">${uiIcon('warning',22)}<strong>เสี่ยงอันตรายตามอาการแจ้ง</strong></div>`:''}<div class="queue-card-body"><div class="queue-card-intro"><div class="queue-card-top"><div><h2 class="number">${esc(group.pole)}</h2><p class="muted">${esc(group.location||'ยังไม่ระบุตำแหน่ง')}</p></div>${badge(status)}</div><p class="work-symptoms">${esc([...new Set(group.reports.map(report=>report.symptom))].join(' · ')||'เปิดรายละเอียดงานเพื่อดูข้อมูลที่มี')}</p><p class="small muted queue-owner">${count} เรื่องแจ้ง · ผู้รับผิดชอบ: ${esc(owner)}</p>${group.dueAt?`<p class="small ${group.dueAt<Date.now()?'overdue':''}">${group.dueAt<Date.now()?'เกินกำหนด':'กำหนดเสร็จ'} ${date(group.dueAt)}</p>`:''}${job?.instructions||group.open[0]?.instructions?`<p class="small">รายละเอียดงาน: ${esc(job?.instructions||group.open[0]?.instructions)}</p>`:''}${job?.public_note?`<p class="small"><strong>บันทึกล่าสุด:</strong> ${esc(job.public_note)}</p>`:''}</div>${buttons.length?`<div class="queue-actions">${buttons.join('')}</div>`:''}<details class="work-evidence queue-evidence"><summary>ดูรูปและรายละเอียด ${count} เรื่อง</summary><div class="queue-evidence-content">${details}</div></details></div></article>`;
-}
-function choosePole(pole) { state.selected=new Set(selectPoleReports(state.data.reports,pole)); }
-function chooseWaitingPole(pole) { state.selected=new Set(state.data.reports.filter(report=>report.pole===pole&&report.status===0).map(report=>report.id)); }
 function bindWorkActions() {
   const root=$('#staff-content');
-  root.querySelectorAll('[data-start-one]').forEach(button=>button.addEventListener('click',()=>startOne(button.dataset.startOne)));
-  root.querySelectorAll('[data-start-report]').forEach(button=>button.addEventListener('click',()=>startOne(button.dataset.startPole,button.dataset.startReport)));
-  root.querySelectorAll('[data-start-pole]:not([data-start-report])').forEach(button=>button.addEventListener('click',()=>{chooseWaitingPole(button.dataset.startPole);startSelected();}));
-  root.querySelectorAll('[data-assign-pole]').forEach(button=>button.addEventListener('click',()=>{choosePole(button.dataset.assignPole);assignSelected();}));
-  root.querySelectorAll('[data-cancel-pole]').forEach(button=>button.addEventListener('click',()=>{choosePole(button.dataset.cancelPole);cancelPole();}));
+  root.querySelectorAll('[data-start-pole]').forEach(button => {
+    button.addEventListener('click', () => receiveReports(button));
+  });
   root.querySelectorAll('[data-note]').forEach(button=>button.addEventListener('click',()=>noteJob(button.dataset.note)));
   root.querySelectorAll('[data-finish]').forEach(button=>button.addEventListener('click',()=>finishJob(button.dataset.finish)));
+  root.querySelectorAll('[data-cancel-pole]').forEach(button => {
+    button.addEventListener('click', () => cancelPole(button.dataset.cancelPole, button.dataset.cancelReport));
+  });
   root.querySelectorAll('[data-open-pole]').forEach(button=>button.addEventListener('click',()=>{state.reportStatus='open';state.reportQuery=button.dataset.openPole;saveFilters();navigateTab('reports');}));
 }
 function reportResults(rows,d) {
   const status=state.reportStatus||'open', groups=groupQueueReports(rows,d.jobs,d.users||[],d.poles,status).sort((a,b)=>Number(b.urgent)-Number(a.urgent)||a.firstAt-b.firstAt);
   const pending=rows.filter(report=>report.status===0).length, active=rows.filter(report=>report.status===1).length;
-  return groups.length?`<p class="queue-counts muted" role="status">${new Set(groups.map(group=>group.pole)).size} เสา · ${rows.length} เรื่องแจ้ง${status==='open'?` · รอรับ ${pending} เรื่อง · กำลังซ่อม ${active} เรื่อง`:''}</p><div class="work-grid queue-grid ${status==='2'?'is-completed':''}">${groups.map(group=>status==='2'?completedPoleCard(group):queuePoleCard(group)).join('')}</div>`:`<div class="empty"><p>ไม่พบเรื่องแจ้ง${state.reportQuery?`สำหรับ “${esc(state.reportQuery)}”`:''} ในตัวกรอง ${esc(({open:'เรื่องที่ต้องดำเนินการ','0':'รอรับเรื่อง','1':'กำลังซ่อม','2':'ซ่อมเสร็จ','3':'ยกเลิก',all:'ทุกสถานะ'})[state.reportStatus||'open'])}</p><button type="button" class="button outline small" data-clear-report-filters>ล้างตัวกรอง</button></div>`;
+  return groups.length?`<p class="queue-counts muted" role="status">${new Set(groups.map(group=>group.pole)).size} เสา · ${rows.length} เรื่องแจ้ง${status==='open'?` · รอรับ ${pending} เรื่อง · กำลังซ่อม ${active} เรื่อง`:''}</p><div class="work-grid queue-grid">${groups.map(queuePoleCard).join('')}</div>`:`<div class="empty"><p>ไม่พบเรื่องแจ้ง${state.reportQuery?`สำหรับ “${esc(state.reportQuery)}”`:''} ในตัวกรอง ${esc(({open:'เรื่องที่ต้องดำเนินการ','0':'รอรับเรื่อง','1':'กำลังซ่อม','2':'ซ่อมเสร็จ','3':'ยกเลิก',all:'ทุกสถานะ'})[state.reportStatus||'open'])}</p><button type="button" class="button outline small" data-clear-report-filters>ล้างตัวกรอง</button></div>`;
 }
 function queuePoleCard(group) {
+  const { jobs, users, user }=state.data;
   const admin=state.role==='admin', pole=esc(group.pole), count=group.reports.length;
+  const job=group.job, status=job?1:group.reports[0]?.status??0;
+  const [statusText,statusClass]=[
+    ['รอรับเรื่อง','is-waiting'], ['กำลังซ่อม','is-working'],
+    ['ซ่อมเสร็จ','is-complete'], ['ยกเลิก','is-cancelled']
+  ][status]||['ไม่ทราบสถานะ',''];
   const pending=group.reports.filter(report=>report.status===0);
-  const job=group.job, activeJob=state.data.jobs.find(item=>item.pole===group.pole&&item.status===1);
+  const activeJob=jobs.find(item=>item.pole===group.pole&&item.status===1);
   const ownerId=activeJob?.assigned_user_id||activeJob?.technician_id;
-  const canReceive=!admin&&pending.length&&group.reports.every(report=>report.status===0)&&(!activeJob||ownerId===state.data.user.id);
-  const symptoms=[...new Set(group.reports.map(report=>report.symptom))];
-  const dangerous=symptoms.filter(symptom=>/สายไฟ|เสาหรือโคมชำรุด/.test(symptom));
-  const status=job?1:group.open[0]?.status??group.reports[0]?.status??0;
-  const completedJob=state.data.jobs.find(item=>item.id===group.reports.find(report=>report.jobId)?.jobId);
-  const completedOwner=completedJob?.technician_name||state.data.users?.find(user=>user.id===(completedJob?.assigned_user_id||completedJob?.technician_id))?.display_name;
-  const owner=group.assignedName||(group.assignedId===state.data.user.id?state.data.user.name:group.assignedId?'มอบหมายแล้ว':status===2?completedOwner||'ไม่ระบุช่าง':'ยังไม่มอบหมาย');
-  const statusText=({0:'รอรับเรื่อง',1:'กำลังซ่อม',2:'ซ่อมเสร็จ',3:'ยกเลิก'})[status]||'ไม่ทราบสถานะ';
-  const rows=group.reports.map(report=>`<li class="queue-inline-report"><div class="queue-inline-report-text"><h3>${esc(report.symptom)}</h3><p class="muted">${date(report.at)}</p><p class="muted">${esc(report.contactValue||'ไม่ระบุตัวตน')} · ${report.hasBefore?'มีรูปก่อนซ่อม':'ไม่มีรูปก่อนซ่อม'}</p>${report.hasBefore?`<a class="queue-inline-photo" href="/media/${encodeURIComponent(report.id)}/before" target="_blank" rel="noopener">${uiIcon('image',18)} ดูรูปก่อนซ่อม</a>`:''}</div>${canReceive&&report.status===0?`<button type="button" class="button outline queue-receive" data-start-pole="${pole}" data-start-report="${esc(report.id)}" aria-label="รับเรื่อง ${esc(report.symptom)} ของเสา ${pole}">รับ</button>`:!admin?badge(report.status):''}</li>`).join('');
-  const actions=[];
-  if(admin) {
-    if(job){actions.push(`<button class="button primary" data-finish="${esc(job.id)}">ปิดงานซ่อม</button>`,`<button class="button outline" data-note="${esc(job.id)}">บันทึกความคืบหน้า</button>`);}
-    if(group.open.length) actions.push(`<button class="button ${job?'outline':'primary'}" data-assign-pole="${pole}">${group.assignedId?'เปลี่ยนผู้รับผิดชอบ':'มอบหมายช่าง'}</button>`);
-  } else if(canReceive&&pending.length>1) actions.push(`<button class="button primary" data-start-pole="${pole}">รับทั้ง ${pending.length} เรื่อง</button>`);
-  else if(job) actions.push(`<button class="button primary" data-finish="${esc(job.id)}">ปิดงานซ่อม</button>`,`<button class="button outline" data-note="${esc(job.id)}">บันทึกความคืบหน้า</button>`);
-  if(admin&&group.open.length) actions.push(`<button class="button danger" data-cancel-pole="${pole}">ยกเลิกเรื่องของเสานี้</button>`);
-  return `<article class="panel queue-pole-card" data-work-pole="${pole}"><div class="queue-inline-head"><h2 class="number">${pole}</h2><span class="queue-status ${status===1?'is-working':status===0?'is-waiting':status===3?'is-cancelled':'is-complete'}">${statusText} · ${count} เรื่องแจ้ง</span></div>${group.urgent&&group.open.length?`<div class="queue-inline-danger">${uiIcon('warning',22)}<strong>เสี่ยงอันตราย: ${esc(dangerous.join(' · ')||'ตรวจสอบอาการแจ้ง')}</strong></div>`:''}<div class="queue-inline-location"><span>ตำแหน่ง</span><strong>${esc(group.location||'ยังไม่ระบุตำแหน่ง')}</strong></div>${(admin||state.tab==='mywork')&&status!==3?`<p class="queue-inline-owner muted">ผู้รับผิดชอบ: ${esc(owner)}</p>`:''}${group.dueAt?`<p class="small ${group.dueAt<Date.now()?'overdue':'muted'}">${group.dueAt<Date.now()?'เกินกำหนด':'กำหนดเสร็จ'} ${date(group.dueAt)}</p>`:''}${job?.instructions||group.open[0]?.instructions?`<p class="queue-inline-instruction">รายละเอียดงาน: ${esc(job?.instructions||group.open[0]?.instructions)}</p>`:''}<ul class="queue-inline-list">${rows}</ul>${actions.length?`<div class="queue-inline-actions">${actions.join('')}</div>`:''}</article>`;
-}
-function completedPoleCard(group) {
-  const pole=esc(group.pole), count=group.reports.length;
+  const canReceive=!admin&&pending.length>0&&pending.length===count&&(!activeJob||ownerId===user.id);
+  const dangerous=[...new Set(group.open.map(report=>report.symptom))].filter(symptom=>/สายไฟ|เสาหรือโคมชำรุด/.test(symptom));
+  const owner=group.assignedName||(group.assignedId===user.id?user.name:group.assignedId?'มอบหมายแล้ว':'ยังไม่มอบหมาย');
+  const showOwner=status<2&&(admin||state.tab==='mywork');
+  const overdue=group.dueAt<Date.now();
+  const instructions=job?.instructions||group.open[0]?.instructions;
+
   const rows=group.reports.map(report=>{
-    const job=state.data.jobs.find(item=>item.id===report.jobId);
-    const owner=job?.technician_name||state.data.users?.find(user=>user.id===(job?.assigned_user_id||job?.technician_id))?.display_name||'ไม่ระบุช่าง';
-    return `<li class="queue-completed-report"><div class="queue-completed-report-head"><h3>${esc(report.symptom)}</h3><span class="badge done">ซ่อมเสร็จ</span></div><p class="muted">แจ้งเมื่อ ${date(report.at)} · ผู้รับผิดชอบ: ${esc(owner)}</p><p>${esc(report.contactValue||'ไม่ระบุตัวตน')} · ${report.hasBefore?`<a href="/media/${encodeURIComponent(report.id)}/before" target="_blank" rel="noopener">${uiIcon('image',18)} ดูรูปก่อนซ่อม</a>`:`<span class="muted">${uiIcon('image',18)} ไม่มีรูปก่อนซ่อม</span>`}${report.hasAfter?` · <a href="/media/${encodeURIComponent(report.id)}/after" target="_blank" rel="noopener">${uiIcon('image',18)} ดูรูปหลังซ่อม</a>`:''}</p></li>`;
+    const completed=report.status===2;
+    const reportJob=completed?jobs.find(item=>item.id===report.jobId):null;
+    const reporterOwner=reportJob?.technician_name||users?.find(item=>item.id===(reportJob?.assigned_user_id||reportJob?.technician_id))?.display_name||'ไม่ระบุช่าง';
+    let control='';
+    if(canReceive&&count>1) {
+      control=`<button type="button" class="button outline queue-receive" data-start-pole="${pole}" data-start-report="${esc(report.id)}" aria-label="รับเรื่อง ${esc(report.symptom)} ของเสา ${pole}">รับงานนี้</button>`;
+    } else if(admin&&report.status<2) {
+      control=cancelWorkButton(group.pole,report);
+    } else if(completed||!admin) {
+      control=badge(report.status);
+    }
+
+    return `<li class="staff-record-body">
+      <div class="queue-report-head"><h3>${esc(report.symptom)}</h3>${control}</div>
+      <p class="muted">แจ้งเมื่อ ${date(report.at)}${completed?` · ผู้รับผิดชอบ: ${esc(reporterOwner)}`:''}</p>
+      <p class="record-photo-links"><span>${esc(report.contactValue||'ไม่ระบุตัวตน')}</span> · ${repairPhoto('before',report.hasBefore?report.id:null)}${report.hasAfter?` · ${repairPhoto('after',report.id)}`:''}</p>
+    </li>`;
   }).join('');
-  return `<article class="panel queue-completed-card" data-work-pole="${pole}"><div class="queue-completed-head"><div><h2 class="number">${pole} <small>×${count}</small></h2><p class="muted">${esc(group.location||'ยังไม่ระบุตำแหน่ง')}</p></div><span class="queue-status is-complete">ซ่อมเสร็จ · ${count} เรื่องแจ้ง</span></div><details class="queue-completed-details" open><summary>ดูรูปและรายละเอียด ${count} เรื่อง</summary><ul>${rows}</ul></details></article>`;
+
+  const actions=[];
+  if(admin&&(group.open.length||job)) actions.push(cancelWorkButton(group.pole));
+  if(!admin&&job) actions.push(`<button class="button primary" data-finish="${esc(job.id)}">ปิดงานซ่อม</button>`,`<button class="button outline" data-note="${esc(job.id)}">บันทึกความคืบหน้า</button>`);
+
+  return `<article class="panel staff-record-card" data-work-pole="${pole}">
+    <header class="staff-record-head">
+      <div><h2 class="number">${pole} <small>×${count}</small></h2><p class="muted">${esc(group.location||'ยังไม่ระบุตำแหน่ง')}</p></div>
+      <span class="queue-status ${statusClass}">${statusText} · ${count} เรื่องแจ้ง</span>
+    </header>
+    ${group.urgent&&group.open.length?`<div class="queue-inline-danger">${uiIcon('warning',22)}<strong>เสี่ยงอันตราย: ${esc(dangerous.join(' · ')||'ตรวจสอบอาการแจ้ง')}</strong></div>`:''}
+    <details class="staff-card-details">
+      <summary>ดูรูปและรายละเอียด ${count} เรื่อง</summary>
+      ${showOwner?`<p class="queue-inline-owner muted">ผู้รับผิดชอบ: ${esc(owner)}</p>`:''}
+      ${group.dueAt?`<p class="small ${overdue?'overdue':'muted'}">${overdue?'เกินกำหนด':'กำหนดเสร็จ'} ${date(group.dueAt)}</p>`:''}
+      ${instructions?`<p class="queue-inline-instruction">รายละเอียดงาน: ${esc(instructions)}</p>`:''}
+      ${job?.public_note?`<p class="queue-inline-instruction"><strong>บันทึกล่าสุด:</strong> ${esc(job.public_note)}</p>`:''}
+      ${rows?`<ul>${rows}</ul>`:'<p class="muted">ไม่มีเรื่องแจ้งในงานนี้</p>'}
+      ${actions.length?`<div class="queue-inline-actions">${actions.join('')}</div>`:''}
+    </details>
+    ${canReceive?`<div class="queue-inline-actions"><button type="button" class="button primary" data-start-pole="${pole}" ${count===1?`data-start-report="${esc(pending[0].id)}"`:''}>${count===1?'รับงานนี้':`รับทั้ง ${count} เรื่อง`}</button></div>`:''}
+  </article>`;
+}
+function repairPhoto(kind, reportId) {
+  const phase=kind==='before'?'ก่อนซ่อม':'หลังซ่อม';
+  const icon=uiIcon('image',18);
+  return reportId
+    ? `<a href="/media/${encodeURIComponent(reportId)}/${kind}" target="_blank" rel="noopener">${icon} ดูรูป${phase}</a>`
+    : `<span class="muted">${icon} ไม่มีรูป${phase}</span>`;
 }
 function activeCards(jobs) {
   const groups=jobs.map(jobGroup).sort((a,b)=>Number(b.urgent)-Number(a.urgent)||(a.dueAt||Infinity)-(b.dueAt||Infinity)||a.firstAt-b.firstAt);
   return groups.length?`<div class="work-grid">${groups.map(queuePoleCard).join('')}</div>`:'<div class="empty"><p>ยังไม่มีงานที่กำลังซ่อม</p><p class="small muted">รับงานจากรายการรอรับเพื่อเริ่มบันทึกการซ่อม</p></div>';
 }
 function mywork() {
-  const d=state.data, waiting=d.reports.filter(report=>report.status===0 && report.assignedId===d.user.id), active=d.jobs.filter(job=>job.status===1 && (job.assigned_user_id||job.technician_id)===d.user.id), groups=groupReports(waiting,d.jobs,d.users||[],d.poles);
+  const d=state.data, waiting=d.reports.filter(report=>report.status===0), active=d.jobs.filter(job=>job.status===1 && (job.assigned_user_id||job.technician_id)===d.user.id), groups=groupReports(waiting,d.jobs,d.users||[],d.poles);
   const view=state.workView||'active';
-  content(`<div class="section-head"><h1>งานของฉัน</h1><button class="button outline small" id="refresh-mywork">โหลดงานล่าสุด</button></div><p class="muted">เปิดงานเพื่อดูอาการ รูป และบันทึกผลการซ่อม</p><div class="work-switch" role="group" aria-label="ประเภทงานของฉัน"><button type="button" data-work-view="active" aria-pressed="${view==='active'}">กำลังทำ <span class="number">${active.length}</span></button><button type="button" data-work-view="waiting" aria-pressed="${view==='waiting'}">รอรับ <span class="number">${groups.length}</span></button></div><section aria-label="${view==='active'?'งานกำลังซ่อม':'งานรอรับ'}">${view==='active'?activeCards(active):groups.length?`<div class="work-grid">${groups.map(queuePoleCard).join('')}</div>`:'<div class="empty"><p>ยังไม่มีงานมอบหมายที่รอรับ</p><button class="button outline" data-open-available>ดูคิวงานที่รับได้</button></div>'}</section>`);
+  content(`<div class="section-head"><h1>งานของฉัน</h1><button class="button outline small" id="refresh-mywork">โหลดงานล่าสุด</button></div><p class="muted">เปิดงานเพื่อดูอาการ รูป และบันทึกผลการซ่อม</p><div class="work-switch" role="group" aria-label="ประเภทงานของฉัน"><button type="button" data-work-view="active" aria-pressed="${view==='active'}">กำลังทำ <span class="number">${active.length}</span></button><button type="button" data-work-view="waiting" aria-pressed="${view==='waiting'}">รับงาน <span class="number">${groups.length}</span></button></div><section aria-label="${view==='active'?'งานกำลังซ่อม':'งานที่รับได้'}">${view==='active'?activeCards(active):groups.length?`<div class="work-grid">${groups.map(queuePoleCard).join('')}</div>`:'<div class="empty"><p>ยังไม่มีเรื่องแจ้งที่รับได้</p><button class="button outline" data-open-available>ไปหน้ารับงาน</button></div>'}</section>`);
   $('#refresh-mywork').addEventListener('click',loadWorkspace);
   document.querySelectorAll('[data-work-view]').forEach(button=>button.addEventListener('click',()=>{if((state.workView||'active')===button.dataset.workView)return;state.workView=button.dataset.workView;mywork();document.querySelector(`[data-work-view="${state.workView}"]`).focus();reveal($('#staff-content section[aria-label]'));}));
   $('[data-open-available]')?.addEventListener('click',()=>{state.reportStatus='0';state.reportQuery='';saveFilters();navigateTab('reports');});
 }
 function reports() {
   const d=state.data, status=state.reportStatus||'open', query=state.reportQuery||'';
-  content(`<h1>${state.role==='admin'?'คิวงานรายเสา':'คิวงานที่รับได้'}</h1><p class="muted">${state.role==='admin'?'ดูอาการและรูปก่อนมอบหมายหรือติดตามงาน งานที่เสี่ยงอันตรายอยู่บนสุด':'ดูอาการและรูปก่อนรับงาน งานที่เสี่ยงอันตรายอยู่บนสุด'}</p><div class="toolbar queue-toolbar"><div class="queue-filter-field"><label for="report-status">แสดงงาน</label><select id="report-status">${[['open','เรื่องที่ต้องดำเนินการ'],['0','รอรับเรื่อง'],['1','กำลังซ่อม'],['2','ซ่อมเสร็จ'],['3','ยกเลิก'],['all','ทุกสถานะ']].map(([key,label])=>`<option value="${key}" ${status===key?'selected':''}>${label}</option>`).join('')}</select></div><div class="queue-filter-field"><label for="report-search">ค้นหา</label><input class="input" id="report-search" type="search" placeholder="หมายเลขเสาหรืออาการ" value="${esc(query)}"></div></div><div id="report-results">${reportResults(queueReports(d,status,query),d)}</div>`);
-  const draw=()=>{state.selected.clear();$('#report-results').innerHTML=reportResults(queueReports(d,state.reportStatus||'open',state.reportQuery||''),d);bindWorkActions();};
+  content(`<h1>${state.role==='admin'?'คิวงานรายเสา':'รับงาน'}</h1><p class="muted">${state.role==='admin'?'ดูอาการ รูป และติดตามสถานะงาน งานที่เสี่ยงอันตรายอยู่บนสุด':'ดูอาการและรูปก่อนรับงาน งานที่เสี่ยงอันตรายอยู่บนสุด'}</p><div class="toolbar queue-toolbar"><div class="queue-filter-field"><label for="report-status">แสดงงาน</label><select id="report-status">${[['open','เรื่องที่ต้องดำเนินการ'],['0','รอรับเรื่อง'],['1','กำลังซ่อม'],['2','ซ่อมเสร็จ'],['3','ยกเลิก'],['all','ทุกสถานะ']].map(([key,label])=>`<option value="${key}" ${status===key?'selected':''}>${label}</option>`).join('')}</select></div><div class="queue-filter-field"><label for="report-search">ค้นหา</label><input class="input" id="report-search" type="search" placeholder="หมายเลขเสาหรืออาการ" value="${esc(query)}"></div></div><div id="report-results">${reportResults(queueReports(d,status,query),d)}</div>`);
+  const draw=()=>{$('#report-results').innerHTML=reportResults(queueReports(d,state.reportStatus||'open',state.reportQuery||''),d);bindWorkActions();};
   $('#report-results').addEventListener('click',event=>{if(!event.target.closest('[data-clear-report-filters]'))return;state.reportStatus='open';state.reportQuery='';saveFilters();$('#report-status').value='open';syncMobilePicker($('#report-status'));$('#report-search').value='';draw();$('#report-search').focus();});
   $('#report-status').addEventListener('change',event=>{state.reportStatus=event.target.value;saveFilters();draw();reveal($('#report-results .queue-counts'));});
   $('#report-search').addEventListener('input',event=>{state.reportQuery=event.target.value;saveFilters();draw();});
 }
 
-function selectedReports(allowActive = false) {
-  const rows = state.data.reports.filter(r => state.selected.has(r.id));
-  if (!rows.length || rows.length > 3 || new Set(rows.map(r => r.pole)).size !== 1 || rows.some(r => allowActive ? r.status > 1 : r.status !== 0)) { toast(allowActive ? 'เลือกหนึ่งเสาที่มีเรื่องแจ้งเปิดอยู่' : 'เลือกหนึ่งเสาที่รอรับงาน'); return null; }
-  return rows;
+async function receiveReports(button) {
+  const { startPole: pole, startReport } = button.dataset;
+  const pending = state.data.reports.filter(report => report.pole === pole && report.status === 0);
+  const reportIds = startReport ? pending.filter(report => report.id === startReport).map(report => report.id)
+    : pending.map(report => report.id);
+  if (!reportIds.length || reportIds.length > 3) {
+    toast('รายการเปลี่ยนไปแล้ว กรุณาโหลดงานล่าสุด');
+    return;
+  }
+  const controls = button.closest('[data-work-pole]').querySelectorAll('[data-start-pole]');
+  controls.forEach(control => { control.disabled = true; });
+  try {
+    await action('/api/jobs/start', { pole, reportIds }, 'รับงานแล้ว');
+  } catch (error) {
+    toast(error.message);
+    await loadWorkspace();
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+  }
 }
-function startOne(pole, reportId) {
-  const waiting=state.data.reports.filter(report=>report.pole===pole&&report.status===0).sort((a,b)=>a.at-b.at);
-  if(!waiting.length) { toast('เสานี้ไม่มีเรื่องรอรับแล้ว กรุณาโหลดข้อมูลล่าสุด'); return; }
-  const chosen=waiting.find(report=>report.id===reportId);
-  const target=dialog(`<h2 id="dialog-title">รับ 1 เรื่องของเสา ${esc(pole)}</h2><p class="muted">${chosen?'ตรวจเรื่องที่เลือกก่อนเริ่มงาน':'เลือกเรื่องที่จะรับเข้าซ่อม เรื่องอื่นยังรอรับต่อ'}</p><fieldset class="receive-options"><legend>เรื่องที่รอรับ</legend>${(chosen?[chosen]:waiting).map((report,index)=>`<label class="receive-choice"><input type="radio" name="reportId" value="${esc(report.id)}" ${index===0?'checked':''}><span><strong>${esc(report.symptom)}</strong><small>แจ้งเมื่อ ${date(report.at)}</small></span></label>`).join('')}</fieldset><div class="dialog-actions"><button class="button outline" type="button" data-close>กลับ</button><button class="button primary" type="button" id="confirm-start">ยืนยันรับ 1 เรื่อง</button></div>`);
-  const button=target.querySelector('#confirm-start');
-  button.addEventListener('click',async()=>{
-    const reportId=target.querySelector('input[name="reportId"]:checked')?.value;
-    if(!reportId)return;
-    button.disabled=true;
-    try { await action(`${base()}/jobs/start`,{pole,reportIds:[reportId]},'รับเรื่องแล้ว'); }
-    catch(error) { toast(error.message); await loadWorkspace(); }
-  });
+function cancelPole(pole, reportId) {
+  const report = reportId && state.data.reports.find(item => item.id === reportId && item.pole === pole && item.status < 2);
+  if (reportId && !report) return toast('ไม่พบเรื่องที่ยกเลิกได้ กรุณาโหลดงานล่าสุด');
+  const title = report ? 'ยกเลิกเรื่องนี้' : 'ยกเลิกทุกเรื่องที่ยังเปิด';
+  const affected = report
+    ? `<p><strong>${esc(report.symptom)}</strong><br>แจ้งเมื่อ ${date(report.at)}</p><p>การยกเลิกมีผลเฉพาะเรื่องที่เลือก</p>`
+    : '<p>เรื่องที่รอรับและกำลังซ่อมของเสานี้จะถูกยกเลิกทั้งหมด</p>';
+  const target = dialog(`<h2 id="dialog-title">${title} · เสา ${esc(pole)}</h2>
+    ${affected}
+    <p>เหตุผลจะแสดงในหน้าติดตามเรื่อง</p>
+    <form><div class="field"><label for="cancel-note">เหตุผลที่ยกเลิก</label>
+    <textarea class="input" id="cancel-note" name="note" required maxlength="500" rows="3"></textarea></div>
+    <div class="field-error" data-error role="alert"></div>
+    <div class="dialog-actions">
+      <button type="button" class="button outline" data-close>กลับ</button>
+      <button type="submit" class="button danger">ยืนยันยกเลิก</button>
+    </div></form>`);
+  const form = target.querySelector('form');
+  form.dataset.pole = pole;
+  form.addEventListener('submit', event => submitStaffForm(event, async currentForm => {
+    const note = control(currentForm, 'note').value.trim();
+    if (!note) throw new Error('กรุณากรอกเหตุผลที่ยกเลิก');
+    await action('/api/admin/cancel', { pole, note, reportId }, report ? 'ยกเลิกเรื่องที่เลือกแล้ว' : 'ยกเลิกเรื่องของเสาแล้ว');
+  }, formError));
 }
-function startSelected() {
-  const rows = selectedReports(); if (!rows) return;
-  const target = dialog(`<h2 id="dialog-title">เริ่มงานเสา ${esc(rows[0].pole)}</h2><p>รับงาน ${rows.length} เรื่องเข้าสู่การซ่อม</p><div class="dialog-actions"><button class="button outline" data-close>กลับ</button><button class="button primary" id="confirm-start">ยืนยันเริ่มงาน</button></div>`);
-  $('#confirm-start').addEventListener('click', async () => { $('#confirm-start').disabled = true; try { await action(`${base()}/jobs/start`, { pole: rows[0].pole, reportIds: rows.map(r => r.id) }, 'เริ่มงานแล้ว'); state.selected.clear(); } catch (e) { toast(e.message); await loadWorkspace(); } });
-}
-function assignSelected() {
-  const rows = selectedReports(true); if (!rows) return;
-  const techs = state.data.users.filter(u => u.role === 'technician' && u.active);
-  if (!techs.length) return toast('ยังไม่มีบัญชีช่างที่ใช้งานได้');
-  const group = groupReports(rows,state.data.jobs,state.data.users,state.data.poles)[0];
-  const target = dialog(`<h2 id="dialog-title">มอบหมายเสา ${esc(rows[0].pole)}</h2><form id="assign-form"><div class="field"><label for="assign-tech">ช่างที่รับงาน</label><select id="assign-tech" name="technicianId">${techs.map(u => `<option value="${esc(u.id)}">${esc(u.display_name)}</option>`).join('')}</select></div><div class="field"><label for="assign-due">กำหนดเสร็จ (ถ้ามี)</label><input class="input" type="datetime-local" id="assign-due" name="due"></div><div class="field"><label for="assign-instructions">รายละเอียดงาน</label><textarea id="assign-instructions" name="instructions" rows="3"></textarea></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับ</button><button class="button primary">มอบหมายงาน</button></div></form>`);
-  target.querySelector('form').dataset.pole = rows[0].pole;
-  const form=target.querySelector('form');
-  if(group.assignedId) control(form,'technicianId').value=group.assignedId;
-  control(form,'instructions').value=group.job?.instructions || group.open[0]?.instructions || '';
-  if(group.dueAt) { const value=new Date(group.dueAt); control(form,'due').value=new Date(value.getTime()-value.getTimezoneOffset()*60000).toISOString().slice(0,16); }
-  form.addEventListener('submit', event => submitStaffForm(event, async f => { await action('/api/admin/assign', { pole: rows[0].pole, reportIds: selectPoleReports(state.data.reports,rows[0].pole), technicianId: control(f, 'technicianId').value, dueAt: control(f, 'due').value ? new Date(control(f, 'due').value).getTime() : null, instructions: control(f, 'instructions').value }, 'มอบหมายงานแล้ว'); }, formError));
-}
-function cancelPole() {
-  const rows = selectedReports(true); if (!rows) return;
-  const target = dialog(`<h2 id="dialog-title">ยกเลิกเรื่องของเสา ${esc(rows[0].pole)}?</h2><p>เรื่องที่ยังเปิดอยู่ทั้งหมดของเสานี้จะถูกยกเลิก และเหตุผลจะแสดงต่อสาธารณะ</p><form id="cancel-form"><div class="field"><label for="cancel-note">เหตุผล</label><textarea id="cancel-note" name="note" required rows="3"></textarea></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับ</button><button class="button danger">ยืนยันยกเลิก</button></div></form>`);
-  target.querySelector('form').dataset.pole = rows[0].pole;
-  target.querySelector('form').addEventListener('submit', event => submitStaffForm(event, form => action('/api/admin/cancel', { pole: rows[0].pole, note: control(form, 'note').value }, 'ยกเลิกเรื่องแล้ว'), formError));
-}
-
 function jobs() {
-  content(`<h1>งานกำลังซ่อม</h1><p class="muted">ดูอาการ รูปก่อนซ่อม และบันทึกผลในงานเดียวกัน</p>${activeCards(state.data.jobs.filter(job=>job.status===1))}`);
+  content(`<h1>งานกำลังซ่อม</h1><p class="muted">ดูอาการ รูปก่อนซ่อม และความคืบหน้าของงาน</p>${activeCards(state.data.jobs.filter(job=>job.status===1))}`);
 }
 function noteJob(jobId) {
   const job=state.data.jobs.find(item=>item.id===jobId);
@@ -420,7 +451,7 @@ function noteJob(jobId) {
 }
 function finishJob(jobId) {
   const job=state.data.jobs.find(item=>item.id===jobId);
-  const target=dialog(`<h2 id="dialog-title">ปิดงานเสา ${esc(job.pole)}</h2><p>ตรวจรูปหลังซ่อมและสาเหตุก่อนส่ง ข้อความและรูปอาจแสดงต่อสาธารณะ</p><form id="finish-form"><div class="field"><label for="finish-cause">สาเหตุ <span class="required">*</span></label><select id="finish-cause" name="cause" required><option value="">เลือกสาเหตุ</option>${state.data.causes.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div><div class="field"><label for="finish-detail">รายละเอียดสาเหตุ (ถ้ามี)</label><textarea id="finish-detail" name="causeDetail" rows="2"></textarea></div><div class="field"><label for="finish-note">บันทึกสำหรับผู้แจ้ง</label><textarea id="finish-note" name="note" rows="2" maxlength="500">${esc(job.public_note)}</textarea></div><div class="field"><label for="finish-photo">รูปหลังซ่อม <span class="required">*</span></label><input id="finish-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required aria-describedby="finish-photo-help finish-photo-status"><span class="field-note" id="finish-photo-help">ถ่ายรูปหรือเลือกจากเครื่อง · JPG, PNG หรือ WebP สูงสุด 25 MB ระบบย่อรูปก่อนส่ง</span><span class="field-note" id="finish-photo-status" data-photo-status role="status"></span><figure class="repair-photo-preview" data-photo-preview hidden><figcaption></figcaption><button class="button outline small" type="button" data-remove-photo>นำรูปนี้ออก</button></figure></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับและเก็บร่าง</button><button class="button primary" type="submit">ยืนยันปิดงาน</button></div></form>`);
+  const target=dialog(`<h2 id="dialog-title">ปิดงานเสา ${esc(job.pole)}</h2><p>ตรวจรูปหลังซ่อมและสาเหตุก่อนส่ง ข้อความและรูปอาจแสดงต่อสาธารณะ</p><form id="finish-form"><div class="field"><label for="finish-cause">สาเหตุ <span class="required">*</span></label><select id="finish-cause" name="cause" required><option value="">เลือกสาเหตุ</option>${state.data.causes.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div><div class="field"><label for="finish-detail">รายละเอียดสาเหตุ (ถ้ามี)</label><textarea id="finish-detail" name="causeDetail" rows="2"></textarea></div><div class="field"><label for="finish-note">บันทึกสำหรับผู้แจ้ง</label><textarea id="finish-note" name="note" rows="2" maxlength="500">${esc(job.public_note)}</textarea></div><div class="field"><label for="finish-photo">รูปหลังซ่อม <span class="required">*</span></label><input id="finish-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required aria-describedby="finish-photo-help finish-photo-status"><span class="field-note" id="finish-photo-help">ถ่ายรูปหรือเลือกจากเครื่อง · JPG, PNG หรือ WebP ต้นฉบับไม่เกิน ${MAX_REPAIR_PHOTO_MB} MB ระบบย่อรูปก่อนส่ง</span><span class="field-note" id="finish-photo-status" data-photo-status role="status"></span><figure class="repair-photo-preview" data-photo-preview hidden><figcaption></figcaption><button class="button outline small" type="button" data-remove-photo>นำรูปนี้ออก</button></figure></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับและเก็บร่าง</button><button class="button primary" type="submit">ยืนยันปิดงาน</button></div></form>`);
   const form=target.querySelector('form'), draft=attachDraft(form,'finish',job);
   form.addEventListener('submit',event=>submitStaffForm(event,async f=>{
     const photo=draft.photo()||await photoData(control(f,'photo').files[0]);
@@ -429,26 +460,52 @@ function finishJob(jobId) {
   },formError));
 }
 
+function poleRepairHistoryCard(job) {
+  const completed=job.status===2;
+  return `<article class="staff-record-card">
+    <header class="staff-record-head">
+      <div>
+        <h4>${completed&&job.completed_at?`ซ่อมเสร็จ ${date(job.completed_at)}`:`เริ่มซ่อม ${date(job.started_at)}`}</h4>
+        <p>ผู้รับผิดชอบ: ${esc(job.technician_name||'ไม่ระบุช่าง')}</p>
+      </div>
+      ${completed?'':badge(job.status)}
+    </header>
+    <details class="staff-card-details">
+      <summary>ดูรูปและรายละเอียดการซ่อม</summary>
+      <div class="staff-record-body">
+        ${completed&&job.completed_at?`<p class="muted">เริ่มซ่อม ${date(job.started_at)}</p>`:''}
+        <p><strong>สาเหตุ:</strong> ${esc(job.cause||'ยังไม่บันทึก')} ${esc(job.cause_detail)}</p>
+        ${job.public_note?`<p class="pole-note">${esc(job.public_note)}</p>`:''}
+        <p class="record-photo-links">${repairPhoto('before',job.before_report_id)} · ${repairPhoto('after',job.has_after?job.report_id:null)}</p>
+      </div>
+    </details>
+  </article>`;
+}
+
 function poles() {
   const rows = state.data.poles;
   let listPage = 1, selected = '', detailTab = 'summary', requestVersion = 0, detailData, listScroll = 0;
   content(`<div class="pole-browser"><section class="pole-master" aria-labelledby="poles-title"><div class="section-head"><h1 id="poles-title">ข้อมูลเสา</h1>${state.role === 'admin' ? '<button class="button primary" id="new-pole">เพิ่มเสา</button>' : ''}</div><p class="muted">เลือกเสาเพื่อดูสรุปและประวัติการซ่อม</p>
     <div class="pole-search"><label class="eyeless" for="pole-filter">ค้นหาเลขเสาหรือตำแหน่ง</label><input class="input" id="pole-filter" placeholder="ค้นหาเลขเสาหรือตำแหน่ง"></div>
     <p class="small muted" id="pole-count"></p><div class="pole-list" id="pole-rows" aria-label="รายการเสา"></div><div class="pole-pagination" id="pole-list-pages"></div></section>
-    <section class="pole-reader" aria-label="รายละเอียดเสา"><div class="empty">เลือกเสาจากรายการเพื่อดูข้อมูล</div></section></div>`);
+    <section id="pole-reader" class="pole-reader" aria-label="รายละเอียดเสา" hidden><div class="empty">เลือกเสาจากรายการเพื่อดูข้อมูล</div></section></div>`);
   const root = $('#staff-content .pole-browser'), reader = root.querySelector('.pole-reader');
   const draw = () => {
     const filter = $('#pole-filter').value.trim().toLocaleLowerCase('th');
     const filtered = rows.filter(p => !filter || `${p.pole} ${p.location || ''}`.toLocaleLowerCase('th').includes(filter));
     listPage = Math.min(listPage, Math.max(1,Math.ceil(filtered.length/50)));
     $('#pole-count').textContent = `${filtered.length} เสา${filter ? ` จากทั้งหมด ${rows.length} เสา` : ''}`;
-    $('#pole-rows').innerHTML = filtered.slice((listPage-1)*50,listPage*50).map(p => `<button type="button" class="pole-row ${selected === p.pole ? 'selected' : ''}" data-pole-detail="${esc(p.pole)}" aria-label="ดูรายละเอียดเสา ${esc(p.pole)}" ${selected === p.pole ? 'aria-current="true"' : ''}><span class="pole-row-identity"><strong class="number">${esc(p.pole)}</strong><span>${esc(p.location || 'ไม่ระบุตำแหน่ง')}</span>${p.active ? '' : '<small>ปิดใช้งาน</small>'}</span><span class="pole-row-counts"><span class="pole-count-open">ค้าง <b>${p.open_count}</b> เรื่อง</span><span class="pole-count-done">ซ่อมแล้ว <b>${p.repair_count}</b> ครั้ง</span></span><span class="pole-chevron" aria-hidden="true">${uiIcon('arrowRight',22)}</span></button>`).join('') || '<p class="empty">ไม่พบเสาที่ค้นหา ลองเปลี่ยนคำค้น</p>';
+    reader.remove();
+    $('#pole-rows').innerHTML = filtered.slice((listPage-1)*50,listPage*50).map(p => `<article class="panel staff-record-card pole-list-card"><button type="button" class="pole-row ${selected === p.pole ? 'selected' : ''}" data-pole-detail="${esc(p.pole)}" aria-label="ดูรายละเอียดเสา ${esc(p.pole)}" aria-expanded="${selected === p.pole}" ${selected === p.pole ? 'aria-controls="pole-reader"' : ''}><span class="pole-row-identity"><strong class="number">${esc(p.pole)}</strong><span>${esc(p.location || 'ไม่ระบุตำแหน่ง')}</span>${p.active ? '' : '<small>ปิดใช้งาน</small>'}</span><span class="pole-row-counts"><span class="pole-count-open">ค้าง <b>${p.open_count}</b> เรื่อง</span><span class="pole-count-done">ซ่อมแล้ว <b>${p.repair_count}</b> ครั้ง</span></span><span class="pole-chevron" aria-hidden="true">${uiIcon('arrowRight',22)}</span></button></article>`).join('') || '<p class="empty">ไม่พบเสาที่ค้นหา ลองเปลี่ยนคำค้น</p>';
+    const selectedButton = Array.from(root.querySelectorAll('[data-pole-detail]')).find(button => button.dataset.poleDetail === selected);
+    reader.hidden = !selectedButton;
+    (selectedButton?.closest('.pole-list-card') || root).append(reader);
     $('#pole-list-pages').innerHTML = filtered.length > 50 ? `<button class="button outline small" data-list-page="${listPage-1}" ${listPage===1?'disabled':''}>ก่อนหน้า</button><span>หน้า ${listPage} / ${Math.ceil(filtered.length/50)}</span><button class="button outline small" data-list-page="${listPage+1}" ${listPage*50>=filtered.length?'disabled':''}>ถัดไป</button>` : '';
     root.querySelectorAll('[data-list-page]').forEach(b=>b.addEventListener('click',()=>{listPage=Number(b.dataset.listPage);draw();}));
-    root.querySelectorAll('[data-pole-detail]').forEach(b=>b.addEventListener('click',()=>{listScroll=window.scrollY;selected=b.dataset.poleDetail;detailTab='summary';detailData=null;root.classList.add('show-detail');draw();load(1,true);}));
+    root.querySelectorAll('[data-pole-detail]').forEach(b=>b.addEventListener('click',()=>{if(selected===b.dataset.poleDetail)return close();listScroll=window.scrollY;selected=b.dataset.poleDetail;detailTab='summary';detailData=null;draw();load(1,true);}));
   };
   const close = () => {
-    const previous=selected; requestVersion++;selected='';detailData=null;reader.removeAttribute('aria-busy');root.classList.remove('show-detail');reader.innerHTML='<div class="empty">เลือกเสาจากรายการเพื่อดูข้อมูล</div>';draw();
+    const previous=selected; requestVersion++;selected='';detailData=null;reader.removeAttribute('aria-busy');reader.innerHTML='<div class="empty">เลือกเสาจากรายการเพื่อดูข้อมูล</div>';draw();
     const button=Array.from(root.querySelectorAll('[data-pole-detail]')).find(b=>b.dataset.poleDetail===previous);button?.focus({preventScroll:true});window.scrollTo({top:listScroll,behavior:'instant'});
   };
   const rank = (list,unit) => list.length ? `<ol class="pole-ranking">${list.map(x=>`<li><span>${esc(x.label)}</span><strong>${x.count} ${unit}</strong></li>`).join('')}</ol>` : '<p class="muted">ยังไม่มีข้อมูล</p>';
@@ -459,15 +516,14 @@ function poles() {
     if(detailTab==='summary') body=`<dl class="pole-summary-counts"><div><dt>ซ่อมเสร็จ</dt><dd>${j.completed} ครั้ง</dd></div><div><dt>เรื่องค้าง</dt><dd>${r.waiting+r.working} เรื่อง</dd></div></dl>
       <section><h3>อาการที่แจ้งบ่อย</h3>${rank(d.symptoms,'เรื่อง')}</section><dl class="pole-summary-lines"><div><dt>ซ่อมล่าสุด</dt><dd>${j.last_completed_at?date(j.last_completed_at):'ยังไม่มีประวัติ'}</dd></div><div><dt>แจ้งล่าสุด</dt><dd>${r.last_at?date(r.last_at):'ยังไม่มีเรื่องแจ้ง'}</dd></div><div><dt>เวลาซ่อมเฉลี่ย</dt><dd>${duration}<small>จากเริ่มงานถึงบันทึกซ่อมเสร็จ</small></dd></div><div><dt>เรื่องค้างแยกสถานะ</dt><dd class="pole-status-counts"><span class="badge waiting">รอรับ ${r.waiting}</span><span class="badge working">กำลังซ่อม ${r.working}</span></dd></div></dl>
       <details class="pole-disclosure"><summary>สาเหตุที่ซ่อมพบบ่อย</summary>${rank(d.causes,'ครั้ง')}</details><details class="pole-disclosure"><summary>ทะเบียนและพิกัด</summary><dl class="pole-registry"><div><dt>สถานะทะเบียน</dt><dd>${p.active?'เปิดใช้งาน':'ปิดใช้งาน'}</dd></div><div><dt>รุ่นโคม / ติดตั้ง</dt><dd>${esc(p.model||'ไม่ระบุรุ่น')} / ${esc(p.installed_at||'ไม่ระบุวันติดตั้ง')}</dd></div><div><dt>พิกัด</dt><dd>${p.lat!=null&&p.lng!=null?`${esc(p.lat)}, ${esc(p.lng)}`:'ยังไม่ระบุพิกัด'}</dd></div><div><dt>หมายเหตุ</dt><dd>${esc(p.notes||'ไม่มีหมายเหตุ')}</dd></div></dl></details>`;
-    else if(detailTab==='repairs') body=`<h3>ประวัติงานซ่อม · ${j.total} งาน</h3>${d.jobs.length?d.jobs.map(job=>`<article class="pole-history-item"><div class="inline"><strong>${job.status===2?'ซ่อมเสร็จ':job.status===1?'กำลังซ่อม':'ยกเลิกงาน'}</strong><span>${esc(job.technician_name||'ไม่ระบุช่าง')}</span></div><p class="small">เริ่ม ${date(job.started_at)}${job.completed_at?` · เสร็จ ${date(job.completed_at)}`:''}</p><p><strong>สาเหตุ:</strong> ${esc(job.cause||'ยังไม่บันทึก')} ${esc(job.cause_detail)}</p>${job.public_note?`<p class="pole-note">${esc(job.public_note)}</p>`:''}<div class="actions">${job.before_report_id?`<a class="button outline small" href="/media/${esc(job.before_report_id)}/before" target="_blank" rel="noopener">รูปก่อนซ่อม ${uiIcon('external',16)}</a>`:''}${job.has_after&&job.report_id?`<a class="button outline small" href="/media/${esc(job.report_id)}/after" target="_blank" rel="noopener">รูปหลังซ่อม ${uiIcon('external',16)}</a>`:''}</div></article>`).join(''):'<p class="empty">ยังไม่มีงานซ่อมในหน้านี้</p>'}`;
-    else body=`<h3>เรื่องแจ้ง · ${r.total} เรื่อง</h3><p class="small muted">รวมเรื่องที่ยกเลิก ${r.canceled||0} เรื่อง</p>${d.complaints.length?d.complaints.map(report=>`<article class="pole-history-item"><div class="inline">${badge(report.status)}<span class="small">${date(report.created_at)}</span></div><p>${esc(report.symptom)}</p><a href="/track?id=${esc(report.id)}" target="_blank" rel="noopener">ดูรายละเอียดเรื่อง ${uiIcon('external',16)}</a></article>`).join(''):'<p class="empty">ยังไม่มีเรื่องแจ้งในหน้านี้</p>'}`;
+    else if(detailTab==='repairs') body=`<h3>ประวัติงานซ่อม · ${j.total} งาน</h3>${d.jobs.length?`<div class="staff-card-list pole-repair-list">${d.jobs.map(poleRepairHistoryCard).join('')}</div>`:'<p class="empty">ยังไม่มีงานซ่อมในหน้านี้</p>'}`;
+    else body=`<h3>เรื่องแจ้ง · ${r.total} เรื่อง</h3><p class="small muted">รวมเรื่องที่ยกเลิก ${r.canceled||0} เรื่อง</p>${d.complaints.length?d.complaints.map(report=>`<article class="pole-history-item"><div class="inline">${badge(report.status)}<span class="small">${date(report.created_at)}</span></div><details class="staff-card-details"><summary>ดูรายละเอียดเรื่องแจ้ง</summary><p>${esc(report.symptom)}</p><a href="/track?id=${esc(report.id)}" target="_blank" rel="noopener">ดูรายละเอียดเรื่อง ${uiIcon('external',16)}</a></details></article>`).join(''):'<p class="empty">ยังไม่มีเรื่องแจ้งในหน้านี้</p>'}`;
     const total=detailTab==='repairs'?j.total:r.total;
-    reader.innerHTML=`<button type="button" class="button ghost small pole-back" data-pole-close>${uiIcon('arrowLeft',18)} กลับรายการเสา</button><div class="pole-reader-heading"><div><h2 tabindex="-1" id="pole-reader-title">เสา ${esc(p.pole)}</h2><p>${esc(p.location||'ไม่ระบุตำแหน่ง')}</p></div>${state.role==='admin'?'<button type="button" class="button outline small" data-edit-pole>แก้ไขทะเบียน</button>':''}</div>
+    reader.innerHTML=`<div class="pole-reader-heading"><div><h2 tabindex="-1" id="pole-reader-title">เสา ${esc(p.pole)}</h2><p>${esc(p.location||'ไม่ระบุตำแหน่ง')}</p></div>${state.role==='admin'?'<button type="button" class="button outline small" data-edit-pole>แก้ไขทะเบียน</button>':''}</div>
       <div class="pole-reader-tabs" role="group" aria-label="หมวดข้อมูลเสา">${[['summary','สรุป'],['repairs','ประวัติซ่อม'],['reports','เรื่องแจ้ง']].map(([key,label])=>`<button type="button" data-pole-tab="${key}" aria-pressed="${detailTab===key}">${label}</button>`).join('')}</div>
       <p class="small muted">สถิติจากข้อมูลที่เก็บในระบบ เรื่องแจ้งหลายเรื่องอาจรวมเป็นงานซ่อมเดียว</p><div class="pole-tab-content">${body}</div>
       ${detailTab!=='summary'&&total>d.pageSize?`<div class="pole-pagination"><button class="button outline small" data-page="${d.page-1}" ${d.page===1?'disabled':''}>ก่อนหน้า</button><span>หน้า ${d.page} / ${Math.ceil(total/d.pageSize)}</span><button class="button outline small" data-page="${d.page+1}" ${d.page*d.pageSize>=total?'disabled':''}>ถัดไป</button></div>`:''}
       ${state.role==='admin'&&!p.total_report_count&&!p.job_count&&!r.total&&!j.total?'<details class="pole-disclosure pole-danger"><summary>จัดการเสาที่ไม่มีประวัติ</summary><button class="button danger small" data-delete-pole>ลบเสา</button></details>':''}`;
-    reader.querySelector('[data-pole-close]').addEventListener('click',close);
     reader.querySelector('[data-edit-pole]')?.addEventListener('click',()=>poleForm(p));
     reader.querySelector('[data-delete-pole]')?.addEventListener('click',()=>deletePole(p));
     reader.querySelectorAll('[data-pole-tab]').forEach(b=>b.addEventListener('click',()=>{detailTab=b.dataset.poleTab;if(detailData.page!==1)load(1);else{render();reader.querySelector(`[data-pole-tab="${detailTab}"]`).focus({preventScroll:true});}}));
@@ -484,7 +540,7 @@ function poles() {
       detailData=data;
       const row=rows.find(p=>p.pole===pole);if(row){row.open_count=data.reports.waiting+data.reports.working;row.repair_count=data.repairs.completed;draw();}
       render();
-      if(focus&&matchMedia('(max-width:1099px)').matches){window.scrollTo({top:0,behavior:'instant'});reader.querySelector('h2').focus({preventScroll:true});}
+      if(focus)reader.querySelector('h2').focus({preventScroll:true});
       else if(!focus)reader.querySelector(`[data-pole-tab="${detailTab}"]`)?.focus({preventScroll:true});
     }catch(error){if(version!==requestVersion||!root.isConnected)return;reader.innerHTML=`<button class="button ghost small" data-pole-close>${uiIcon('arrowLeft',18)} กลับรายการเสา</button><p class="field-error" role="alert">${esc(error.message)}</p><button class="button outline" data-retry>ลองอีกครั้ง</button>`;reader.querySelector('[data-pole-close]').addEventListener('click',close);reader.querySelector('[data-retry]').addEventListener('click',()=>load(page,focus));}
     finally{if(version===requestVersion)reader.removeAttribute('aria-busy');}
@@ -516,10 +572,10 @@ async function lineSettings() {
     if(state.tab!=='line'||!panel.isConnected)return;
     const selected=info.groups.find(group=>group.selected);
     const connection=(label,ready)=>`<div class="line-status-row"><span>${label}</span><strong class="line-status-pill ${ready?'is-ready':'is-missing'}">${ready?uiIcon('check',18):uiIcon('close',18)} ${ready?'พร้อมใช้งาน':'ยังไม่ได้ตั้งค่า'}</strong></div>`;
-    panel.innerHTML=`<section class="panel line-card line-connection"><h2>สถานะการเชื่อมต่อ</h2>${connection('Channel Access Token',info.tokenConfigured)}${connection('Channel Secret',info.secretConfigured)}<p class="line-secret-note">${uiIcon('lock',21)}<span>เก็บคีย์ทั้งสองรายการเป็น Cloudflare Worker Secrets เท่านั้น ไม่ต้องใส่ในหน้าเว็บ</span></p></section>
-      <section class="panel line-card line-webhook"><h2>ตั้งค่า Webhook</h2><label for="line-webhook-url">Webhook URL สำหรับ LINE Developers</label><div class="line-webhook-field"><input class="input" id="line-webhook-url" value="${esc(info.webhookUrl)}" readonly><button type="button" class="button outline" id="line-copy-webhook" aria-label="คัดลอก Webhook URL">${uiIcon('copy',21)}</button></div><ol class="line-steps"><li>ตั้ง URL นี้และเปิด Use webhook ใน LINE Developers</li><li>เชิญ LINE OA เข้ากลุ่มเจ้าหน้าที่</li><li>ส่งข้อความหนึ่งครั้ง กลุ่มจะปรากฏด้านล่าง</li></ol></section>
-      <section class="panel line-card line-groups"><h2>กลุ่มที่พบ</h2>${info.groups.length?`<div class="line-group-list">${info.groups.map(group=>`<div class="line-group ${group.selected?'is-selected':''}"><div><strong>${group.selected?'กลุ่มที่ใช้แจ้งเตือน':'กลุ่ม LINE'}</strong><span class="muted">รหัสลงท้าย ${esc(group.id.slice(-8))} · พบล่าสุด ${date(group.lastSeenAt)}</span></div>${group.selected?'<span class="line-current">ใช้อยู่</span>':`<button type="button" class="button outline" data-line-group="${esc(group.id)}">ใช้กลุ่มนี้</button>`}</div>`).join('')}</div>`:'<p class="empty">ยังไม่พบกลุ่ม ส่งข้อความในกลุ่ม LINE ที่มี OA แล้วกดโหลดใหม่</p>'}
-      <div class="line-actions"><button type="button" class="button primary" id="line-test" ${!info.tokenConfigured||!selected?'disabled':''}>ส่งข้อความทดสอบ</button><button type="button" class="button outline" id="line-refresh">${uiIcon('refresh',20)} โหลดกลุ่มใหม่</button>${selected?'<button type="button" class="button outline line-stop" id="line-stop">หยุดแจ้งเตือน</button>':''}</div><p class="muted line-footnote">เมื่อเชื่อมต่อแล้ว ระบบจะส่งเฉพาะเรื่องใหม่ที่ประชาชนแจ้งหลังจากนี้</p></section>`;
+    panel.innerHTML=`<section class="panel line-card line-connection"><h2 class="staff-card-title">สถานะการเชื่อมต่อ</h2><details class="staff-card-details"><summary>ดูรายละเอียดการเชื่อมต่อ</summary>${connection('Channel Access Token',info.tokenConfigured)}${connection('Channel Secret',info.secretConfigured)}<p class="line-secret-note">${uiIcon('lock',21)}<span>เก็บคีย์ทั้งสองรายการเป็น Cloudflare Worker Secrets เท่านั้น ไม่ต้องใส่ในหน้าเว็บ</span></p></details></section>
+      <section class="panel line-card line-webhook"><h2 class="staff-card-title">ตั้งค่า Webhook</h2><details class="staff-card-details"><summary>ดู URL และวิธีตั้งค่า</summary><label for="line-webhook-url">Webhook URL สำหรับ LINE Developers</label><div class="line-webhook-field"><input class="input" id="line-webhook-url" value="${esc(info.webhookUrl)}" readonly><button type="button" class="button outline" id="line-copy-webhook" aria-label="คัดลอก Webhook URL">${uiIcon('copy',21)}</button></div><ol class="line-steps"><li>ตั้ง URL นี้และเปิด Use webhook ใน LINE Developers</li><li>เชิญ LINE OA เข้ากลุ่มเจ้าหน้าที่</li><li>ส่งข้อความหนึ่งครั้ง กลุ่มจะปรากฏด้านล่าง</li></ol></details></section>
+      <section class="panel line-card line-groups"><h2 class="staff-card-title">กลุ่มที่พบ (${info.groups.length})</h2><details class="staff-card-details"><summary>ดูรายละเอียดและจัดการกลุ่ม</summary>${info.groups.length?`<div class="line-group-list">${info.groups.map(group=>`<div class="line-group ${group.selected?'is-selected':''}"><div><strong>${group.selected?'กลุ่มที่ใช้แจ้งเตือน':'กลุ่ม LINE'}</strong><span class="muted">รหัสลงท้าย ${esc(group.id.slice(-8))} · พบล่าสุด ${date(group.lastSeenAt)}</span></div>${group.selected?'<span class="line-current">ใช้อยู่</span>':`<button type="button" class="button outline" data-line-group="${esc(group.id)}">ใช้กลุ่มนี้</button>`}</div>`).join('')}</div>`:'<p class="empty">ยังไม่พบกลุ่ม ส่งข้อความในกลุ่ม LINE ที่มี OA แล้วกดโหลดใหม่</p>'}
+      <div class="line-actions"><button type="button" class="button primary" id="line-test" ${!info.tokenConfigured||!selected?'disabled':''}>ส่งข้อความทดสอบ</button><button type="button" class="button outline" id="line-refresh">${uiIcon('refresh',20)} โหลดกลุ่มใหม่</button>${selected?'<button type="button" class="button outline line-stop" id="line-stop">หยุดแจ้งเตือน</button>':''}</div><p class="muted line-footnote">เมื่อเชื่อมต่อแล้ว ระบบจะส่งเฉพาะเรื่องใหม่ที่ประชาชนแจ้งหลังจากนี้</p></details></section>`;
     panel.querySelector('#line-copy-webhook').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(info.webhookUrl);toast('คัดลอก Webhook URL แล้ว');}catch{panel.querySelector('#line-webhook-url').select();toast('คัดลอกไม่ได้ กรุณาคัดลอก URL จากช่องด้านบน');}});
     panel.querySelector('#line-refresh').addEventListener('click',lineSettings);
     panel.querySelectorAll('[data-line-group]').forEach(button=>button.addEventListener('click',async()=>{
@@ -545,10 +601,10 @@ function users() {
   if (state.role !== 'admin') return;
   const d = state.data;
   const pending = d.registrations.filter(r => r.status === 'pending');
-  const userRows = d.users.map(u => `<tr data-search="${esc(`${u.username} ${u.display_name}`.toLowerCase())}"><td><span class="user-identity"><strong>${esc(u.username)}</strong>${u.display_name && u.display_name !== u.username ? `<span class="small muted">${esc(u.display_name)}</span>` : ''}</span></td><td>${u.role === 'admin' ? 'ผู้ดูแล' : 'ช่าง'}</td><td>${u.active ? '<span class="status-note">ใช้งานได้</span>' : '<span class="danger-note">ยังไม่เปิดใช้</span>'}</td><td><div class="actions"><button class="button outline small" data-edit-user="${esc(u.id)}">แก้ไข</button>${u.id !== d.user.id ? `<button class="button ghost small" data-reset="${esc(u.id)}">ตั้งรหัสใหม่</button>${u.report_count || u.job_count ? '<span class="small muted">มีประวัติงาน · ปิดใช้ในหน้าแก้ไข</span>' : `<details class="manage-menu"><summary>เพิ่มเติม</summary><button class="button danger small" data-delete-user="${esc(u.id)}">ลบบัญชี</button></details>`}` : '<span class="small muted">บัญชีที่กำลังใช้</span>'}</div></td></tr>`).join('');
+  const userRows = d.users.map(u => `<article class="panel staff-record-card" data-search="${esc(`${u.username} ${u.display_name}`.toLowerCase())}"><header class="staff-record-head"><div><h2>${esc(u.username)}</h2>${u.display_name && u.display_name !== u.username ? `<span class="small muted">${esc(u.display_name)}</span>` : ''}</div>${u.active ? '<span class="status-note">ใช้งานได้</span>' : '<span class="danger-note">ยังไม่เปิดใช้</span>'}</header><div class="account-card-body"><p>บทบาท: ${u.role === 'admin' ? 'ผู้ดูแล' : 'ช่าง'}</p><div class="actions"><button class="button outline small" data-edit-user="${esc(u.id)}">แก้ไข</button>${u.id !== d.user.id ? `<button class="button ghost small" data-reset="${esc(u.id)}">ตั้งรหัสใหม่</button>${u.report_count || u.job_count ? '<span class="small muted">มีประวัติงาน · ปิดใช้ในหน้าแก้ไข</span>' : `<button class="button danger small" data-delete-user="${esc(u.id)}">ลบบัญชี</button>`}` : '<span class="small muted">บัญชีที่กำลังใช้</span>'}</div></div></article>`).join('');
   content(`<h1>บัญชีผู้ใช้</h1><p class="muted">จัดการบทบาท การเปิดใช้งาน และรหัสผ่านของแต่ละบัญชี</p>
-    <section class="staff-section"><h2>คำขอสมัคร ${pending.length} รายการ</h2>${pending.length ? `<div class="panel">${pending.map(r => `<div class="staff-row"><strong>${esc(r.username)}</strong><div>${esc(r.display_name)} · ${esc(r.requested_role)}<p>ติดต่อ: ${esc(r.contact)} · ${date(r.requested_at)}</p></div><div class="actions"><button class="button primary small" data-approve="${esc(r.id)}">อนุมัติ</button><button class="button outline small" data-reject="${esc(r.id)}">ปฏิเสธ</button></div></div>`).join('')}</div>` : '<div class="empty">ไม่มีคำขอใหม่</div>'}</section>
-    <section class="staff-section"><div class="section-head"><h2>บัญชีทั้งหมด</h2><button class="button primary" id="new-user" type="button">เพิ่มบัญชี</button></div><p class="small muted">บัญชีที่มีประวัติงานจะลบไม่ได้ ให้ปิดใช้งานแทนเพื่อเก็บชื่อผู้รับงานไว้</p><div class="toolbar"><label class="eyeless" for="user-filter">ค้นหาบัญชี</label><input class="input" id="user-filter" type="search" placeholder="ค้นหาชื่อผู้ใช้หรือชื่อที่แสดง"><span class="small muted" id="user-count" role="status">${d.users.length} บัญชี</span></div><div class="panel table-wrap"><table class="data-table"><thead><tr><th>ชื่อผู้ใช้</th><th>บทบาท</th><th>สถานะ</th><th>จัดการ</th></tr></thead><tbody id="user-rows">${userRows}</tbody></table></div><button class="button ghost" id="self-password" style="margin-top:16px">เปลี่ยนรหัสผ่านของฉัน</button></section>`);
+    <section class="staff-section"><h2>คำขอสมัคร ${pending.length} รายการ</h2>${pending.length ? `<div class="staff-card-list">${pending.map(r => `<article class="panel staff-record-card"><header class="staff-record-head"><div><h3>${esc(r.username)}</h3><p>${esc(r.display_name)}</p></div><span class="badge wait">รออนุมัติ</span></header><div class="account-card-body"><p>${esc(r.requested_role)} · ติดต่อ: ${esc(r.contact)} · ${date(r.requested_at)}</p><div class="actions"><button class="button primary small" data-approve="${esc(r.id)}">อนุมัติ</button><button class="button outline small" data-reject="${esc(r.id)}">ปฏิเสธ</button></div></div></article>`).join('')}</div>` : '<div class="empty">ไม่มีคำขอใหม่</div>'}</section>
+    <section class="staff-section"><div class="section-head"><h2>บัญชีทั้งหมด</h2><button class="button primary" id="new-user" type="button">เพิ่มบัญชี</button></div><p class="small muted">บัญชีที่มีประวัติงานจะลบไม่ได้ ให้ปิดใช้งานแทนเพื่อเก็บชื่อผู้รับงานไว้</p><div class="toolbar"><label class="eyeless" for="user-filter">ค้นหาบัญชี</label><input class="input" id="user-filter" type="search" placeholder="ค้นหาชื่อผู้ใช้หรือชื่อที่แสดง"><span class="small muted" id="user-count" role="status">${d.users.length} บัญชี</span></div><div class="staff-card-list" id="user-rows">${userRows}</div><button class="button ghost" id="self-password" style="margin-top:16px">เปลี่ยนรหัสผ่านของฉัน</button></section>`);
   document.querySelectorAll('[data-approve]').forEach(b => b.addEventListener('click', () => review(b.dataset.approve, 'approved')));
   document.querySelectorAll('[data-reject]').forEach(b => b.addEventListener('click', () => review(b.dataset.reject, 'rejected')));
   document.querySelectorAll('[data-edit-user]').forEach(b => b.addEventListener('click', () => editUser(d.users.find(u => u.id === b.dataset.editUser))));
@@ -556,7 +612,7 @@ function users() {
   document.querySelectorAll('[data-delete-user]').forEach(b => b.addEventListener('click', () => deleteUser(d.users.find(u => u.id === b.dataset.deleteUser))));
   $('#new-user').addEventListener('click', createUser);
   $('#user-filter').value = state.userQuery || '';
-  const filterUsers = event => { state.userQuery = event.currentTarget.value; saveFilters(); const query = event.currentTarget.value.trim().toLowerCase(); let shown = 0; document.querySelectorAll('#user-rows tr').forEach(row => { row.hidden = !row.dataset.search.includes(query); if (!row.hidden) shown++; }); $('#user-count').textContent = `พบ ${shown} จาก ${d.users.length} บัญชี`; }; $('#user-filter').addEventListener('input', filterUsers); filterUsers({currentTarget:$('#user-filter')});
+  const filterUsers = event => { state.userQuery = event.currentTarget.value; saveFilters(); const query = event.currentTarget.value.trim().toLowerCase(); let shown = 0; document.querySelectorAll('#user-rows > article').forEach(row => { row.hidden = !row.dataset.search.includes(query); if (!row.hidden) shown++; }); $('#user-count').textContent = `พบ ${shown} จาก ${d.users.length} บัญชี`; }; $('#user-filter').addEventListener('input', filterUsers); filterUsers({currentTarget:$('#user-filter')});
   $('#self-password').addEventListener('click', () => changePasswordPage(d.user));
 }
 function review(id, decision) {
@@ -600,7 +656,7 @@ function messages() {
 
 function history() {
   const rows = state.data.jobs.filter(j => j.status === 2);
-  content(`<h1>ประวัติซ่อม</h1><p class="muted">งานที่ซ่อมเสร็จในระบบใหม่นี้</p>${rows.length ? `<div class="repair-history-list">${rows.map(j => `<article class="repair-history-card"><header><span class="badge done">ซ่อมเสร็จ</span><time>${date(j.completed_at)}</time></header><dl><div><dt>เสา</dt><dd class="number"><strong>${esc(j.pole)}</strong></dd></div><div><dt>สาเหตุ</dt><dd>${esc(j.cause || 'ยังไม่ระบุสาเหตุ')} ${esc(j.cause_detail)}</dd></div><div><dt>บันทึก</dt><dd>${esc(j.public_note || 'ไม่มีบันทึก')}</dd></div></dl>${state.role === 'admin' ? `<div class="actions"><button class="button outline" data-edit-history="${esc(j.id)}">แก้ไข</button></div>` : ''}</article>`).join('')}</div>` : '<div class="empty">ยังไม่มีประวัติซ่อมในระบบใหม่</div>'}`);
+  content(`<h1>ประวัติซ่อม</h1><p class="muted">งานที่ซ่อมเสร็จในระบบใหม่นี้</p>${rows.length ? `<div class="repair-history-list">${rows.map(j => `<article class="repair-history-card"><header class="staff-record-head"><div><h2 class="number">${esc(j.pole)}</h2><time>${date(j.completed_at)}</time></div><span class="badge done">ซ่อมเสร็จ</span></header><details class="staff-card-details"><summary>ดูรายละเอียดการซ่อม</summary><dl><div><dt>สาเหตุ</dt><dd>${esc(j.cause || 'ยังไม่ระบุสาเหตุ')} ${esc(j.cause_detail)}</dd></div><div><dt>บันทึก</dt><dd>${esc(j.public_note || 'ไม่มีบันทึก')}</dd></div></dl>${state.role === 'admin' ? `<div class="actions"><button class="button outline" data-edit-history="${esc(j.id)}">แก้ไข</button></div>` : ''}</details></article>`).join('')}</div>` : '<div class="empty">ยังไม่มีประวัติซ่อมในระบบใหม่</div>'}`);
   document.querySelectorAll('[data-edit-history]').forEach(b => b.addEventListener('click', () => editHistory(rows.find(j => j.id === b.dataset.editHistory))));
 }
 function editHistory(j) {

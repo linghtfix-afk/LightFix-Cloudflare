@@ -1,6 +1,9 @@
 import { chatRoute } from './chat.js';
 import { receiveLineWebhook, lineStatus, selectLineGroup, pushLineText, notifyLineNewReport } from './line.js';
 const COOKIE = 'lf_session';
+const DEVICE_COOKIE = 'lf_login_device';
+const LOGIN_FAILURE_LIMIT = 9;
+const LOGIN_LOCK_MS = 24 * 60 * 60 * 1000;
 const SESSION_MS = 8 * 60 * 60 * 1000;
 const PASSWORD_ITERATIONS = 100000;
 const MAX_PHOTO_BYTES = 1_500_000;
@@ -163,9 +166,10 @@ async function throttle(request, env, scope, limit, windowMs) {
 function publicReport(r) {
   return {
     id: r.id, pole: r.pole, symptom: r.symptom, status: r.status, at: r.created_at,
-    startedAt: r.started_at || null, doneAt: r.completed_at || null, note: r.job_note || r.public_note || '',
-    hasBefore: !!r.before_photo_key, hasAfter: !!r.after_photo_key,
-    cause: r.cause || '', causeDetail: r.cause_detail || ''
+    startedAt: r.started_at || null, doneAt: r.status === 3 ? null : r.completed_at || null,
+    note: r.status === 3 ? r.public_note || '' : r.job_note || r.public_note || '',
+    hasBefore: r.status !== 3 && !!r.before_photo_key, hasAfter: r.status !== 3 && !!r.after_photo_key,
+    cause: r.status === 3 ? '' : r.cause || '', causeDetail: r.status === 3 ? '' : r.cause_detail || ''
   };
 }
 const PUBLIC_REPORT_SQL = `SELECT r.*,j.started_at,j.completed_at,j.after_photo_key,j.public_note AS job_note,j.cause,j.cause_detail
@@ -210,8 +214,8 @@ async function staffPoleDetail(request, env, value, pageValue) {
     all(env.DB, `SELECT cause AS label,COUNT(*) AS count FROM jobs WHERE pole=? AND status=2 AND cause<>''
       GROUP BY cause ORDER BY count DESC,cause LIMIT 5`, pole),
     all(env.DB, `SELECT j.id,j.status,j.started_at,j.completed_at,j.cause,j.cause_detail,j.public_note,
-      u.display_name AS technician_name,(SELECT r.id FROM reports r WHERE r.job_id=j.id ORDER BY r.created_at LIMIT 1) AS report_id,
-      (SELECT r.id FROM reports r WHERE r.job_id=j.id AND r.before_photo_key IS NOT NULL ORDER BY r.created_at LIMIT 1) AS before_report_id,
+      u.display_name AS technician_name,(SELECT r.id FROM reports r WHERE r.job_id=j.id AND r.status<>3 ORDER BY r.created_at LIMIT 1) AS report_id,
+      (SELECT r.id FROM reports r WHERE r.job_id=j.id AND r.status<>3 AND r.before_photo_key IS NOT NULL ORDER BY r.created_at LIMIT 1) AS before_report_id,
       CASE WHEN j.after_photo_key IS NOT NULL THEN 1 ELSE 0 END AS has_after
       FROM jobs j LEFT JOIN users u ON u.id=j.technician_id WHERE j.pole=? ORDER BY j.started_at DESC,j.id LIMIT 20 OFFSET ?`, pole, offset),
     all(env.DB, `SELECT id,symptom,status,created_at,job_id,CASE WHEN before_photo_key IS NOT NULL THEN 1 ELSE 0 END AS has_before
@@ -233,23 +237,21 @@ async function createReport(env, data) {
   if (prior) return { id: prior.id, pole: prior.pole, duplicate: true };
   const found = await one(env.DB, 'SELECT pole FROM poles WHERE pole=? AND active=1', pole);
   if (!found) throw new HttpError(400, 'NO_POLE', 'ไม่พบหมายเลขเสานี้ กรุณาตรวจสอบอีกครั้ง');
-  const open = await one(env.DB, 'SELECT COUNT(*) AS count FROM reports WHERE pole=? AND status<2', pole);
-  if (open.count >= 3) throw new HttpError(409, 'POLE_LIMIT', 'เสานี้มีเรื่องรอดำเนินการหลายรายการแล้ว กรุณาดูหน้าติดตาม');
+  const open = await one(env.DB, 'SELECT COUNT(*) AS count FROM reports WHERE pole=? AND status=0', pole);
+  if (open.count >= 3) throw new HttpError(409, 'POLE_LIMIT', 'เสานี้มีเรื่องรอรับหลายรายการแล้ว กรุณาดูหน้าติดตาม');
   const photo = decodePhoto(data.photo);
   const reportId = id();
   const key = photo ? `unrepaired/${pole}/${reportId}/unrepaired-${pole}.${photo.ext}` : null;
   if (photo) await env.PHOTOS.put(key, photo.bytes, { httpMetadata: { contentType: photo.type } });
   try {
     const inserted = await env.DB.batch([
-      env.DB.prepare(`INSERT INTO reports(id,pole,symptom,contact_type,contact_value,before_photo_key,status,created_at,request_id,job_id,assigned_user_id,instructions,due_at)
-        SELECT ?,?,?,?,?,?,COALESCE((SELECT status FROM jobs WHERE pole=? AND status=1),0),?,?,
-        (SELECT id FROM jobs WHERE pole=? AND status=1),(SELECT COALESCE(assigned_user_id,technician_id) FROM jobs WHERE pole=? AND status=1),
-        COALESCE((SELECT instructions FROM jobs WHERE pole=? AND status=1),''),(SELECT due_at FROM jobs WHERE pole=? AND status=1)
-        WHERE (SELECT COUNT(*) FROM reports WHERE pole=? AND status<2)<3`)
-        .bind(reportId,pole,symptom,type,value,key,pole,now(),requestId,pole,pole,pole,pole,pole),
+      env.DB.prepare(`INSERT INTO reports(id,pole,symptom,contact_type,contact_value,before_photo_key,status,created_at,request_id)
+        SELECT ?,?,?,?,?,?,0,?,?
+        WHERE (SELECT COUNT(*) FROM reports WHERE pole=? AND status=0)<3`)
+        .bind(reportId,pole,symptom,type,value,key,now(),requestId,pole),
       env.DB.prepare(`INSERT INTO pole_work_state(pole,revision,updated_at,updated_by) SELECT ?,1,?,'ผู้แจ้งเหตุ' WHERE EXISTS(SELECT 1 FROM reports WHERE id=?) ON CONFLICT(pole) DO UPDATE SET revision=revision+1,updated_at=excluded.updated_at,updated_by=excluded.updated_by`).bind(pole,now(),reportId)
     ]);
-    if (!inserted[0].meta.changes) throw new HttpError(409, 'POLE_LIMIT', 'เสานี้มีเรื่องรอดำเนินการหลายรายการแล้ว กรุณาดูหน้าติดตาม');
+    if (!inserted[0].meta.changes) throw new HttpError(409, 'POLE_LIMIT', 'เสานี้มีเรื่องรอรับหลายรายการแล้ว กรุณาดูหน้าติดตาม');
   } catch (error) {
     if (photo) await discardUnreferencedPhotos(env, [key]);
     const duplicate = await one(env.DB, 'SELECT id,pole FROM reports WHERE request_id=?', requestId);
@@ -284,30 +286,65 @@ async function media(env, reportId, kind) {
   });
 }
 
+function loginDevice(request) {
+  const token = cookieValue(request, DEVICE_COOKIE);
+  return /^[a-f0-9]{32}$/.test(token) ? token : '';
+}
+
+async function loginDeviceKey(request, env) {
+  const device = loginDevice(request);
+  const source = device ? 'browser:' + device : 'network:' + (request.headers.get('CF-Connecting-IP') || 'local');
+  return sha256(JSON.stringify([clean(env.RATE_SALT, 150), 'login-device', source]));
+}
+
+function loginLocked(until) {
+  const retry = new Intl.DateTimeFormat('th-TH', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok'
+  }).format(until);
+  return new HttpError(429, 'LOGIN_LOCKED', `ล็อกการเข้าสู่ระบบ 24 ชั่วโมง ลองใหม่ได้หลัง ${retry} น. (เวลาไทย)`);
+}
+
+async function checkLoginLock(env, key) {
+  const lock = await one(env.DB, 'SELECT resets_at FROM rate_limits WHERE key=? AND hits>=? AND resets_at>?', key, LOGIN_FAILURE_LIMIT, now());
+  if (lock) throw loginLocked(lock.resets_at);
+}
+
+async function rejectLogin(env, key) {
+  const time = now();
+  const attempt = await one(env.DB, `INSERT INTO rate_limits(key,hits,resets_at) VALUES(?,1,?)
+    ON CONFLICT(key) DO UPDATE SET
+      hits=CASE WHEN resets_at<=? THEN 1 WHEN hits<? THEN hits+1 ELSE hits END,
+      resets_at=CASE WHEN resets_at<=? OR hits=? THEN excluded.resets_at ELSE resets_at END
+    RETURNING hits,resets_at`,
+    key, time + LOGIN_LOCK_MS, time, LOGIN_FAILURE_LIMIT, time, LOGIN_FAILURE_LIMIT - 1);
+  if (attempt.hits >= LOGIN_FAILURE_LIMIT) throw loginLocked(attempt.resets_at);
+  throw new HttpError(401, 'BAD_LOGIN', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+}
+
 async function login(request, env, data, expectedRole) {
+  const key = await loginDeviceKey(request, env);
+  await checkLoginLock(env, key);
+  await throttle(request, env, 'login', 30, 900_000);
   const username = clean(data.username, 80).toLowerCase();
   const password = String(data.password || '');
   const role = clean(data.role, 20);
-  if (!/^[a-z0-9._-]{3,40}$/.test(username) || role !== expectedRole || !password) throw new HttpError(401, 'BAD_LOGIN', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
-  const attempt = await one(env.DB, 'SELECT attempts,window_start FROM login_attempts WHERE username=?', username);
-  if (attempt && attempt.attempts >= 8 && attempt.window_start > now() - 600_000) throw new HttpError(429, 'LOGIN_LOCKED', 'ลองใหม่อีกครั้งใน 10 นาที');
+  if (!/^[a-z0-9._-]{3,40}$/.test(username) || role !== expectedRole || !password) return rejectLogin(env, key);
   const user = await one(env.DB, 'SELECT * FROM users WHERE username=? AND role=?', username, role);
   const dummySalt = bytesToBase64(crypto.getRandomValues(new Uint8Array(16)));
   const usable = !!user?.active && Number.isInteger(user.iterations) && user.iterations > 0 && user.iterations <= PASSWORD_ITERATIONS;
   const actualHash = await passwordHash(password, usable ? user.salt : dummySalt, usable ? user.iterations : PASSWORD_ITERATIONS);
   const valid = usable && equalHex(actualHash, user.password_hash);
-  if (!valid) {
-    await run(env.DB, `INSERT INTO login_attempts(username,window_start,attempts) VALUES(?,?,1)
-      ON CONFLICT(username) DO UPDATE SET window_start=CASE WHEN window_start<? THEN excluded.window_start ELSE window_start END,
-      attempts=CASE WHEN window_start<? THEN 1 ELSE attempts+1 END`, username, now(), now() - 600_000, now() - 600_000);
-    throw new HttpError(401, 'BAD_LOGIN', 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
-  }
-  await run(env.DB, 'DELETE FROM login_attempts WHERE username=?', username);
+  if (!valid) return rejectLogin(env, key);
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
   const session = await run(env.DB, `INSERT INTO sessions(token_hash,user_id,expires_at,created_at)
-    SELECT ?,id,?,? FROM users WHERE id=? AND active=1 AND role=? AND password_hash=? AND salt=?`,
-    await sha256(token), now() + SESSION_MS, now(), user.id, role, user.password_hash, user.salt);
-  if (!session.meta.changes) throw new HttpError(401, 'BAD_LOGIN', 'ข้อมูลบัญชีเปลี่ยนแปลง กรุณาเข้าสู่ระบบใหม่');
+    SELECT ?,id,?,? FROM users WHERE id=? AND active=1 AND role=? AND password_hash=? AND salt=?
+    AND NOT EXISTS (SELECT 1 FROM rate_limits WHERE key=? AND hits>=? AND resets_at>?)`,
+    await sha256(token), now() + SESSION_MS, now(), user.id, role, user.password_hash, user.salt, key, LOGIN_FAILURE_LIMIT, now());
+  if (!session.meta.changes) {
+    await checkLoginLock(env, key);
+    throw new HttpError(401, 'BAD_LOGIN', 'ข้อมูลบัญชีเปลี่ยนแปลง กรุณาเข้าสู่ระบบใหม่');
+  }
+  await run(env.DB, 'DELETE FROM rate_limits WHERE key=? AND (hits<? OR resets_at<=?)', key, LOGIN_FAILURE_LIMIT, now());
   await audit(env.DB, username, 'login', user.id);
   return ok({ user: { id: user.id, username, name: user.display_name, role, mustChangePassword: !!user.must_change_password } }, 200, { 'set-cookie': sessionCookie(token, SESSION_MS / 1000) });
 }
@@ -341,7 +378,10 @@ async function workspace(request, env, expectedRole) {
   const user = await actor(request, env);
   if (user.role !== expectedRole) throw new HttpError(403, 'FORBIDDEN', 'ไม่มีสิทธิ์เข้าพื้นที่นี้');
   const admin = user.role === 'admin';
-  const reports = await all(env.DB, `${PUBLIC_REPORT_SQL} ${admin ? '' : 'WHERE (r.status=0 AND (r.assigned_user_id IS NULL OR r.assigned_user_id=?) OR COALESCE(j.assigned_user_id,j.technician_id)=?)'} ORDER BY r.created_at DESC LIMIT 500`, ...(admin ? [] : [user.id, user.id]));
+  const reports = await all(env.DB, `${PUBLIC_REPORT_SQL} ${admin ? '' : `WHERE (r.status=0 AND (r.assigned_user_id IS NULL OR r.assigned_user_id=?)
+    AND NOT EXISTS (SELECT 1 FROM jobs active WHERE active.pole=r.pole AND active.status=1
+      AND COALESCE(active.assigned_user_id,active.technician_id)<>?))
+    OR COALESCE(j.assigned_user_id,j.technician_id)=?`} ORDER BY r.created_at DESC LIMIT 500`, ...(admin ? [] : [user.id, user.id, user.id]));
   const jobs = await all(env.DB, `SELECT j.*,u.display_name AS technician_name FROM jobs j LEFT JOIN users u ON u.id=j.technician_id ${admin ? '' : 'WHERE COALESCE(j.assigned_user_id,j.technician_id)=?'} ORDER BY j.started_at DESC LIMIT 500`, ...(admin ? [] : [user.id]));
   const poles = await all(env.DB, `SELECT p.*,(SELECT COUNT(*) FROM reports r WHERE r.pole=p.pole AND r.status<>3) AS report_count,
     (SELECT COUNT(*) FROM reports r WHERE r.pole=p.pole AND r.status<2) AS open_count,
@@ -444,7 +484,7 @@ async function startJob(request, env, data) {
   if (reports.length !== ids.length || reports.some(r => r.pole !== pole || r.status !== 0 || (user.role !== 'admin' && r.assigned_user_id && r.assigned_user_id !== user.id))) {
     throw new HttpError(409, 'STATUS_CHANGED', 'รายการเปลี่ยนไปแล้ว กรุณารีเฟรช');
   }
-  const active = await one(env.DB, 'SELECT id,technician_id,assigned_user_id FROM jobs WHERE pole=? AND status=1', pole);
+  const active = await one(env.DB, 'SELECT id,technician_id,assigned_user_id,instructions,due_at FROM jobs WHERE pole=? AND status=1', pole);
   const owner = active?.assigned_user_id || active?.technician_id;
   if (active && user.role !== 'admin' && owner !== user.id) throw new HttpError(403, 'FORBIDDEN', 'เสานี้มีช่างคนอื่นกำลังซ่อม');
   if (active && reports.some(r => r.assigned_user_id && r.assigned_user_id !== owner)) {
@@ -463,8 +503,11 @@ async function startJob(request, env, data) {
     .bind(selectionCheck, ids.length, ...ids, pole, owner, jobId)] : [env.DB.prepare(`INSERT INTO jobs(id,pole,status,started_at,technician_id,assigned_user_id,instructions,due_at)
     SELECT ?,?,1,?,?,?,?,? WHERE (SELECT COUNT(*) FROM reports WHERE id IN (${placeholders}) AND pole=? AND status=0 ${allowed})=?`)
     .bind(jobId, pole, time, user.id, reports[0].assigned_user_id || null, reports[0].instructions || '', reports[0].due_at || null, ...ids, pole, ...(user.role === 'admin' ? [] : [user.id]), ids.length)];
-  for (const reportId of ids) statements.push(env.DB.prepare(`UPDATE reports SET status=1,job_id=?,assigned_user_id=COALESCE(assigned_user_id,?) WHERE id=? AND pole=? AND status=0 AND (assigned_user_id IS NULL OR assigned_user_id=?) AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND status=1)`)
-    .bind(jobId, owner || reports[0].assigned_user_id || user.id, reportId, pole, owner || reports[0].assigned_user_id || user.id, jobId));
+  const assignee = owner || reports[0].assigned_user_id || user.id;
+  for (const reportId of ids) statements.push(env.DB.prepare(`UPDATE reports SET status=1,job_id=?,assigned_user_id=COALESCE(assigned_user_id,?),
+    instructions=COALESCE(NULLIF(instructions,''),?),due_at=COALESCE(due_at,?)
+    WHERE id=? AND pole=? AND status=0 AND (assigned_user_id IS NULL OR assigned_user_id=?) AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND status=1)`)
+    .bind(jobId, assignee, active?.instructions || '', active?.due_at ?? null, reportId, pole, assignee, jobId));
   if (active) statements.push(env.DB.prepare('DELETE FROM work_mutation_checks WHERE operation_id=?').bind(selectionCheck));
   const result = await commitWork(env, user, pole, data.workRevision, statements);
   if (result.some(statement => statement.meta.changes !== 1)) throw new HttpError(409, 'STATUS_CHANGED', 'รายการเปลี่ยนไปแล้ว กรุณารีเฟรช');
@@ -671,6 +714,25 @@ async function cancelReports(request, env, data) {
   const pole = poleNumber(data.pole);
   const note = clean(data.note, 500);
   if (!note) throw new HttpError(400, 'NOTE_REQUIRED', 'กรอกเหตุผลที่จะแสดงสาธารณะ');
+  if (data.reportId !== undefined) {
+    const reportId = data.reportId;
+    if (typeof reportId !== 'string' || !/^[a-f0-9]{32}$/.test(reportId)) {
+      throw new HttpError(400, 'INVALID_SELECTION', 'เลือกเรื่องแจ้งที่ต้องการยกเลิก');
+    }
+    const report = await one(env.DB, 'SELECT job_id FROM reports WHERE id=? AND pole=? AND status<2', reportId, pole);
+    if (!report) throw new HttpError(409, 'STATUS_CHANGED', 'เรื่องแจ้งนี้ยกเลิกไม่ได้แล้ว กรุณาโหลดข้อมูลล่าสุด');
+    const check = id();
+    await commitWork(env, user, pole, data.workRevision, [
+      env.DB.prepare(`INSERT INTO work_mutation_checks(operation_id,valid)
+        VALUES(?, EXISTS(SELECT 1 FROM reports WHERE id=? AND pole=? AND status<2))`).bind(check, reportId, pole),
+      env.DB.prepare('UPDATE reports SET status=3,public_note=? WHERE id=? AND pole=? AND status<2').bind(note, reportId, pole),
+      env.DB.prepare(`UPDATE jobs SET status=3,public_note=? WHERE id=? AND pole=? AND status=1
+        AND NOT EXISTS(SELECT 1 FROM reports WHERE job_id=jobs.id AND status=1)`).bind(note, report.job_id, pole),
+      env.DB.prepare('DELETE FROM work_mutation_checks WHERE operation_id=?').bind(check)
+    ]);
+    await audit(env.DB, user.username, 'cancel_report', reportId);
+    return true;
+  }
   await commitWork(env, user, pole, data.workRevision, [
     env.DB.prepare('UPDATE reports SET status=3,public_note=? WHERE pole=? AND status<2').bind(note, pole),
     env.DB.prepare('UPDATE jobs SET status=3,public_note=? WHERE pole=? AND status=1').bind(note, pole)
@@ -727,7 +789,6 @@ export default {
         return ok(created,201);
       }
       if (request.method === 'POST' && (url.pathname === '/api/auth/login' || url.pathname === '/api/admin/auth/login')) {
-        await throttle(request, env, 'login', 30, 900_000);
         return await login(request, env, await body(request), url.pathname.startsWith('/api/admin/') ? 'admin' : 'technician');
       }
       if (request.method === 'POST' && (url.pathname === '/api/auth/logout' || url.pathname === '/api/admin/auth/logout')) return await logout(request, env);
@@ -737,7 +798,19 @@ export default {
         return ok(await register(env, await body(request), url.pathname.startsWith('/api/admin/') ? 'admin' : 'technician'), 201);
       }
       if (request.method === 'GET' && (url.pathname === '/api/auth/me' || url.pathname === '/api/admin/auth/me')) {
-        const u = await actor(request, env, false, true);
+        let u;
+        try {
+          u = await actor(request, env, false, true);
+        } catch (error) {
+          if (error.code !== 'LOGIN_REQUIRED') throw error;
+          if (loginDevice(request)) {
+            await checkLoginLock(env, await loginDeviceKey(request, env));
+            throw error;
+          }
+          const response = fail(error);
+          response.headers.append('set-cookie', `${DEVICE_COOKIE}=${id()}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000`);
+          return response;
+        }
         if (u.role !== (url.pathname.startsWith('/api/admin/') ? 'admin' : 'technician')) throw new HttpError(403, 'FORBIDDEN', 'ไม่มีสิทธิ์ใช้ทางเข้านี้');
         return ok({ id: u.id, username: u.username, name: u.display_name, role: u.role, mustChangePassword: !!u.must_change_password });
       }
