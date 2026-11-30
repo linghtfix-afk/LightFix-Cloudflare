@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "lightfix",
+  "account_id": "8bbad2f9db18733ddb9bde61cc208b38",
   "main": "./src/worker.js",
   "compatibility_date": "2026-10-30",
   "workers_dev": true,
@@ -14,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "lightfix-db",
-      "database_id": "486ee41d-4771-41cc-b472-fd9fd290fe4d",
+      "database_id": "5bcaf3c8-8e9f-4d50-b5c0-23810c891ce2",
       "migrations_dir": "migrations"
     }
   ],
