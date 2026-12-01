@@ -265,7 +265,6 @@ await Promise.allSettled([
   document.fonts.load('400 16px PlexThai', 'ก'),
   document.fonts.load('600 16px PlexThai', 'ก'),
   document.fonts.load('700 16px PlexThai', 'ก'),
-  document.fonts.load('750 32px LightFixLogo', 'LightFix'),
 ]);
 const path = location.pathname;
 if (path === '/' || path === '/index.html') reportPage();

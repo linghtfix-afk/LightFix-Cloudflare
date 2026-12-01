@@ -36,7 +36,7 @@
 .chat-presence i{width:7px;height:7px;border-radius:50%;background:var(--control-line)}
 .chat-presence.is-online{color:var(--green)}
 .chat-presence.is-online i{background:var(--green)}
-.chat-unread{display:grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border:1px solid var(--ink);border-radius:50%;background:var(--deep);color:var(--ink);font-size:13px;font-weight:700;flex:none}
+.chat-unread{display:grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:50%;background:var(--deep);color:var(--surface);font-size:13px;font-weight:700;flex:none}
 .chat-no-contacts{padding:20px;color:var(--muted)}
 .chat-thread{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--page)}
 .chat-thread-head{display:flex;align-items:center;gap:14px;padding:16px 28px;border-bottom:1px solid var(--line);background:var(--surface);min-height:80px;flex:none}
@@ -54,12 +54,12 @@
 .chat-message.is-mine .chat-bubble{background:var(--deep);color:var(--on-deep);border-color:var(--ink);border-radius:22px 22px 6px 22px}
 .chat-message.is-emoji .chat-bubble p{font-size:24px;line-height:1.5}
 .chat-offer-label{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700;margin:0 0 14px}
-.chat-message.is-mine .chat-offer-label{color:var(--ink)}
-.chat-offer-label svg{color:var(--ink)}
+.chat-message.is-mine .chat-offer-label{color:var(--surface)}
+.chat-offer-label svg{color:var(--gold)}
 .chat-offer-state{display:table;border:0;border-radius:20px;padding:3px 12px;margin-top:14px;font-size:14px;font-weight:600;background:var(--subtle);color:var(--muted)}
 .chat-bubble:has(.chat-offer-state) p{padding-bottom:12px;border-bottom:1px solid var(--deep-line)}
 .chat-bubble:has(.chat-offer-label){background:var(--deep);color:var(--on-deep);border-color:var(--ink)}
-.chat-bubble:has(.chat-offer-label) .chat-offer-label{color:var(--ink)}
+.chat-bubble:has(.chat-offer-label) .chat-offer-label{color:var(--surface)}
 .chat-offer-state.pending{background:var(--pending);color:var(--pending-ink)}
 .chat-offer-state.accepted{background:var(--complete);color:var(--complete-ink)}
 .chat-offer-state.declined,.chat-offer-state.expired{background:var(--subtle);color:var(--muted)}
