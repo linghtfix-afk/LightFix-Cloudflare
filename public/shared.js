@@ -8,6 +8,15 @@ export const date = value => value ? new Intl.DateTimeFormat('th-TH', { dateStyl
 export const icon = `<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 31.5c0-3.1-1.4-4.5-3-6.6a11.5 11.5 0 1 1 19 0c-1.6 2.1-3 3.5-3 6.6H17.5Z"/><path d="M18 36h12M20 40h8M24 3v3M8.5 9.5l2.2 2.2M39.5 9.5l-2.2 2.2M4 23h3M44 23h-3"/></g></svg>`;
 const logoMark = `<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M24 5C15.7 5 9 11.4 9 19.4c0 5.2 2.6 8.3 6.1 11.7 2.3 2.2 2.9 4 2.9 6.9h12c0-2.9.6-4.7 2.9-6.9 3.5-3.4 6.1-6.5 6.1-11.7C39 11.4 32.3 5 24 5Z"/><path d="M20 42h8M22 46h4"/></g><path fill="currentColor" d="m25 11-7 12h6l-1 10 8-14h-6l1-8Z"/></svg>`;
 export const badge = status => `<span class="badge ${['wait','doing','done','cancel'][status] || 'wait'}">${['รอรับเรื่อง','กำลังซ่อม','ซ่อมเสร็จ','ยกเลิก'][status] || 'รอรับเรื่อง'}</span>`;
+export function skeleton(kind = 'card', label = 'กำลังโหลดข้อมูล') {
+  const rows = kind === 'contacts' ? 3 : kind === 'list' ? 3 : kind === 'chat' ? 2 : 1;
+  const shape = kind === 'contacts'
+    ? '<span class="skeleton-avatar"></span><span class="skeleton-copy"><span class="skeleton-line skeleton-medium"></span><span class="skeleton-line skeleton-short"></span></span>'
+    : kind === 'chat'
+      ? '<span class="skeleton-line skeleton-short"></span><span class="skeleton-line skeleton-medium"></span>'
+      : '<span class="skeleton-line skeleton-medium"></span><span class="skeleton-line skeleton-wide"></span><span class="skeleton-line skeleton-short"></span>';
+  return `<div class="skeleton skeleton-${kind}" role="status"><span class="visually-hidden">${esc(label)}</span><div class="skeleton-items" aria-hidden="true">${Array.from({length: rows}, () => `<div class="skeleton-item">${shape}</div>`).join('')}</div></div>`;
+}
 
 export async function api(path, options = {}) {
   let response;

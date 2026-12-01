@@ -1,4 +1,4 @@
-import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, MAX_REPAIR_PHOTO_MB, repairPhotoSize, reveal } from './shared.js';
+import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, MAX_REPAIR_PHOTO_MB, repairPhotoSize, reveal, skeleton } from './shared.js';
 import { installMobilePickers } from './mobile-picker.js';
 import { staffPage } from './staff.js';
 import { readRecentReports, rememberReport, clearRecentReports, trackingPath } from './tracking.js';
@@ -208,12 +208,12 @@ function publicReportCards(rows, { community = false, compact = true } = {}) {
 
 async function boardPage() {
   document.title = 'ความคืบหน้าการซ่อม · LightFix';
-  shell(`<section class="shell page"><h1 class="page-title">งานซ่อมในชุมชน</h1><p class="lead">ดูเรื่องแจ้งไฟถนนและสถานะล่าสุด ข้อมูลผู้แจ้งจะไม่แสดงที่นี่</p><div class="toolbar"><label class="eyeless" for="board-pole">กรองด้วยหมายเลขเสา</label><input id="board-pole" class="input" placeholder="ค้นหาเสา เช่น T0001"><button class="button outline" id="board-search">${uiIcon('search',18)}ค้นหา</button><button class="button ghost" id="board-clear">แสดงทั้งหมด</button></div><div id="board-list" aria-live="polite"><p class="loading" role="status">กำลังโหลดรายการ…</p></div></section>`, 'board');
+  shell(`<section class="shell page"><h1 class="page-title">งานซ่อมในชุมชน</h1><p class="lead">ดูเรื่องแจ้งไฟถนนและสถานะล่าสุด ข้อมูลผู้แจ้งจะไม่แสดงที่นี่</p><div class="toolbar"><label class="eyeless" for="board-pole">กรองด้วยหมายเลขเสา</label><input id="board-pole" class="input" placeholder="ค้นหาเสา เช่น T0001"><button class="button outline" id="board-search">${uiIcon('search',18)}ค้นหา</button><button class="button ghost" id="board-clear">แสดงทั้งหมด</button></div><div id="board-list" aria-live="polite">${skeleton('list', 'กำลังโหลดรายการ')}</div></section>`, 'board');
   const list = $('#board-list');
   const requests = createLatestRequest();
   async function load() {
     const pole = getPole($('#board-pole').value);
-    list.innerHTML = '<p class="loading" role="status">กำลังโหลดรายการ…</p>';
+    list.innerHTML = skeleton('list', 'กำลังโหลดรายการ');
     await requests.run(() => api(`/api/reports${pole ? `?pole=${encodeURIComponent(pole)}` : ''}`), rows => {
       list.innerHTML = rows.length ? publicReportCards(rows, { community: true }) : '<div class="empty">ยังไม่มีเรื่องแจ้งในรายการนี้ <a href="/">แจ้งไฟเสีย</a></div>';
     }, error => showError(list, error));
@@ -236,7 +236,7 @@ async function trackPage() {
     const value = $('#track-id').value.trim().toLowerCase();
     if (!/^[a-f0-9]{32}$/.test(value)) { requests.invalidate(); target.setAttribute('aria-busy', 'false'); target.innerHTML = '<div class="error-box" role="alert">กรุณาใส่เลขอ้างอิง 32 ตัวอักษร หรือเปิดลิงก์จากหน้าส่งเรื่องสำเร็จ</div>'; return; }
     target.setAttribute('aria-busy', 'true');
-    target.innerHTML = '<p class="loading" role="status">กำลังตรวจสถานะ…</p>';
+    target.innerHTML = skeleton('card', 'กำลังตรวจสถานะ');
     await requests.run(() => api(`/api/reports/${value}`), r => {
       history.replaceState({}, '', `/track?id=${value}`);
       target.innerHTML = trackingDetailMarkup(r, value);
@@ -261,6 +261,12 @@ function renderRecentReports(target, hideEmpty = false, compact = false) {
 }
 
 installMobilePickers();
+await Promise.allSettled([
+  document.fonts.load('400 16px PlexThai', 'ก'),
+  document.fonts.load('600 16px PlexThai', 'ก'),
+  document.fonts.load('700 16px PlexThai', 'ก'),
+  document.fonts.load('750 32px LightFixLogo', 'LightFix'),
+]);
 const path = location.pathname;
 if (path === '/' || path === '/index.html') reportPage();
 else if (path === '/board') boardPage();

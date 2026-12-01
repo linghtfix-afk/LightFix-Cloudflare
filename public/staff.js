@@ -5,7 +5,7 @@ import { syncMobilePicker } from './mobile-picker.js';
 import { groupReports, groupQueueReports, readFilters, queueReports } from './workflow.js';
 import { overviewCard, cancelWorkButton } from './overview-card.js';
 import { submitStaffForm, readWorkDraft, saveWorkDraft } from './staff-forms.js';
-import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, MAX_REPAIR_PHOTO_MB, repairPhotoSize, enhancePasswordFields, reveal, settle } from './shared.js';
+import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, MAX_REPAIR_PHOTO_MB, repairPhotoSize, enhancePasswordFields, reveal, settle, skeleton } from './shared.js';
 import { uiIcon } from './ui-icons.js';
 
 let stopChat = () => {};
@@ -27,7 +27,7 @@ export async function staffPage(role) {
   state.role = role; state.tab = role === 'technician' ? 'mywork' : 'overview';
   if (new URLSearchParams(location.search).get('view') === 'messages') state.tab = 'messages';
   document.title = `${roleLabel(role)} · LightFix`;
-  shell(`<section class="shell page"><div id="staff-root"><p class="loading" role="status">กำลังตรวจการเข้าสู่ระบบ…</p></div></section>`, role);
+  shell(`<section class="shell page"><div id="staff-root">${skeleton('card', 'กำลังตรวจการเข้าสู่ระบบ')}</div></section>`, role);
   try {
     const me = await api(`${base()}/auth/me`);
     if (me.role !== role) return loginPage('บัญชีนี้ใช้กับพื้นที่อื่น กรุณาเข้าสู่ระบบให้ตรงบทบาท');
@@ -108,7 +108,7 @@ function changePasswordPage(me) {
 async function loadWorkspace() {
   stopChat();
   workspaceProfile?.destroy();
-  $('#staff-root').innerHTML = '<p class="loading" role="status">กำลังโหลดงาน…</p>';
+  $('#staff-root').innerHTML = skeleton('list', 'กำลังโหลดงาน');
   try { state.data = await api(`${base()}/workspace`); if(!stopPresence)stopPresence=mountPresence(); restoreFilters(); renderWorkspace(); }
   catch (error) { if (error.code === 'PASSWORD_CHANGE_REQUIRED') return changePasswordPage(await api(`${base()}/auth/me`)); showError($('#staff-root'), error); }
 }
@@ -532,7 +532,7 @@ function poles() {
   const load = async (page=1,focus=false) => {
     const version=++requestVersion,pole=selected;
     reader.setAttribute('aria-busy','true');
-    reader.innerHTML=`<button class="button ghost small" data-pole-close>${uiIcon('arrowLeft',18)} กลับรายการเสา</button><p class="loading" role="status">กำลังโหลดข้อมูลเสา…</p>`;
+    reader.innerHTML=`<button class="button ghost small" data-pole-close>${uiIcon('arrowLeft',18)} กลับรายการเสา</button>${skeleton('card', 'กำลังโหลดข้อมูลเสา')}`;
     reader.querySelector('[data-pole-close]').addEventListener('click',close);
     try{
       const data=await api(`/api/staff/poles/${encodeURIComponent(pole)}?page=${page}`);
@@ -565,7 +565,7 @@ function poleForm(p = {}) {
 }
 
 async function lineSettings() {
-  content('<h1>แจ้งเตือน LINE OA</h1><p class="muted">แจ้งเรื่องใหม่เข้ากลุ่มเจ้าหน้าที่ โดยไม่ส่งข้อมูลติดต่อของผู้แจ้ง</p><div id="line-settings" class="line-settings"><p class="loading" role="status">กำลังโหลดการตั้งค่า…</p></div>');
+  content(`<h1>แจ้งเตือน LINE OA</h1><p class="muted">แจ้งเรื่องใหม่เข้ากลุ่มเจ้าหน้าที่ โดยไม่ส่งข้อมูลติดต่อของผู้แจ้ง</p><div id="line-settings" class="line-settings">${skeleton('card', 'กำลังโหลดการตั้งค่า')}</div>`);
   const panel=$('#line-settings');
   try {
     const info=await api('/api/admin/line');

@@ -1,6 +1,6 @@
 import {messageDay,emojiOnly} from './chat-presentation.js';
 import {profileEditor,avatarMarkup} from './chat-profile.js';
-import {api,post,esc,date} from './shared.js';
+import {api,post,esc,date,skeleton} from './shared.js';
 import {serialTasks,mergeMessages,draftMayClear,uncertainInvite} from './chat-state.js';
 import {uiIcon} from './ui-icons.js';
 
@@ -57,7 +57,7 @@ export function mountChat(root,{user,role,notifications=[]}) {
   async function openPeer(contact){
     saveDraft();generation++;peer=contact;system=false;rows=[];more=false;readThrough=0;
     alignThread();$('.chat-layout').classList.add('is-thread');renderContacts();
-    $('.chat-thread').innerHTML=`${header(contact.display_name,roleName(contact.role)+(contact.active?(contact.online?' · ออนไลน์':' · ออฟไลน์'):' · บัญชีปิดใช้งาน'),contact.avatar_url)}<div class="chat-log" tabindex="0" aria-label="ประวัติข้อความ"><p class="loading">กำลังโหลดข้อความ…</p></div>
+    $('.chat-thread').innerHTML=`${header(contact.display_name,roleName(contact.role)+(contact.active?(contact.online?' · ออนไลน์':' · ออฟไลน์'):' · บัญชีปิดใช้งาน'),contact.avatar_url)}<div class="chat-log" tabindex="0" aria-label="ประวัติข้อความ">${skeleton('chat', 'กำลังโหลดข้อความ')}</div>
       <div class="chat-offer-slot"></div><form class="chat-compose"><div class="chat-input-wrap"><label class="visually-hidden" for="chat-input">ข้อความถึง ${esc(contact.display_name)}</label><textarea id="chat-input" rows="1" maxlength="2000" placeholder="พิมพ์ข้อความ…" ${contact.active?'':'disabled'}></textarea>${role==='admin'&&contact.role==='technician'?`<button class="chat-offer-toggle" type="button" aria-label="ส่งคำเชิญงาน" title="ส่งคำเชิญงาน" ${contact.active?'':'disabled'}>${icon('work')}</button>`:''}<button class="button primary chat-send" aria-label="ส่งข้อความ" ${contact.active?'':'disabled'}>${icon('send')}</button></div></form><div class="chat-compose-meta" ${contact.active?'hidden':''}><span role="status">${contact.active?'':'ส่งข้อความไม่ได้ เนื่องจากบัญชีนี้ปิดใช้งาน'}</span></div><p class="chat-error" role="status"></p>`;
     $('.chat-back').onclick=back;
     $('.chat-profile-shortcut').onclick=openProfile;
@@ -145,7 +145,7 @@ export function mountChat(root,{user,role,notifications=[]}) {
     const target=peer.id,stamp=generation,slot=$('.chat-offer-slot'),offerStamp=++offerGeneration;
     const offerAlive=()=>alive(target,stamp)&&offerStamp===offerGeneration;
     if(slot.innerHTML){slot.innerHTML='';return;}
-    slot.innerHTML='<p class="loading">กำลังโหลดงานล่าสุด…</p>';
+    slot.innerHTML=skeleton('card', 'กำลังโหลดงานล่าสุด');
     try{
       const retained=invitePending.get(target);
       const data=retained?null:await api('/api/admin/workspace');if(!offerAlive())return;
@@ -197,7 +197,7 @@ export function mountChat(root,{user,role,notifications=[]}) {
     else if(button.dataset.peer){const contact=contacts.find(c=>c.id===button.dataset.peer);if(contact)openPeer(contact);}
   });
   $('.chat-search input').oninput=event=>{query=event.target.value;renderContacts();};
-  $('.chat-contacts').innerHTML='<p class="loading">กำลังโหลดรายชื่อ…</p>';
+  $('.chat-contacts').innerHTML=skeleton('contacts', 'กำลังโหลดรายชื่อ');
   refresh();timer=setInterval(refresh,6000);const visibility=()=>{if(!document.hidden)refresh();};document.addEventListener('visibilitychange',visibility);window.addEventListener('focus',visibility);
   return ()=>{disposed=true;generation++;chromeObserver.disconnect();siteHeader?.removeEventListener('transitionend',syncChrome);window.removeEventListener('resize',syncChrome);window.removeEventListener('scroll',syncChrome);document.body.style.removeProperty('--staff-chat-header-height');clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('focus',visibility);drafts.clear();pending.clear();editor.destroy();};
 }
