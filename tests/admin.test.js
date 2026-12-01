@@ -2,12 +2,32 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { fixture } from './helpers/chat-fixture.js';
+import { parsePoleList } from '../public/pole-numbers.js';
 
 const adminId = 'a'.repeat(32);
 const technicianId = 'b'.repeat(32);
 const adminToken = '1'.repeat(64);
 const technicianToken = '2'.repeat(64);
 const hash = value => createHash('sha256').update(value).digest('hex');
+
+test('admin creates several numbered poles in one atomic request without replacing existing poles', async () => {
+  const { sqlite, request } = fixture();
+  const parsed = parsePoleList('3, 004\nT5');
+  assert.deepEqual(parsed.poles, ['T0003', 'T0004', 'T0005']);
+  assert.deepEqual(parsed.invalid, []);
+  const created = await request('/api/admin/poles/batch', 'POST', { poles: parsed.poles });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.data.count, 3);
+  assert.deepEqual(sqlite.prepare("SELECT pole FROM poles WHERE pole >= 'T0003' ORDER BY pole").all().map(row => row.pole), parsed.poles);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM pole_work_state WHERE pole >= 'T0003'").get().total, 3);
+  assert.equal((await request('/api/admin/poles/batch', 'POST', { poles: ['6', 'T0006'] })).body.error, 'DUPLICATE_POLES');
+  assert.equal((await request('/api/admin/poles/batch', 'POST', { poles: ['T0007', 'bad'] })).body.error, 'INVALID_POLE');
+  assert.equal((await request('/api/admin/poles/batch', 'POST', { poles: ['T0001', 'T0007'] })).body.error, 'POLE_EXISTS');
+  assert.equal((await request('/api/admin/poles/batch', 'POST', { poles: ['8'] }, technicianToken)).status, 403);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS total FROM poles WHERE pole >= 'T0006'").get().total, 0);
+  assert.equal(sqlite.prepare("SELECT location FROM poles WHERE pole = 'T0001'").get().location, 'ไม่มีประวัติ');
+  sqlite.close();
+});
 
 test('photo names identify poles and keep multiple reports and repair rounds separate', async () => {
   const { sqlite, request, photos } = fixture();

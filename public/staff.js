@@ -7,6 +7,7 @@ import { overviewCard, cancelWorkButton } from './overview-card.js';
 import { submitStaffForm, readWorkDraft, saveWorkDraft } from './staff-forms.js';
 import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, MAX_REPAIR_PHOTO_MB, repairPhotoSize, enhancePasswordFields, reveal, settle, skeleton } from './shared.js';
 import { uiIcon } from './ui-icons.js';
+import { parsePoleList } from './pole-numbers.js';
 
 let stopChat = () => {};
 let stopPresence;
@@ -559,9 +560,33 @@ function deletePole(p) {
   });
 }
 function poleForm(p = {}) {
+  if (!p.pole) return bulkPoleForm();
   const editing = !!p.pole;
   const target = dialog(`<h2 id="dialog-title">${editing ? `แก้ไขเสา ${esc(p.pole)}` : 'เพิ่มเสาใหม่'}</h2><form id="pole-form" class="staff-form"><div class="field"><label for="edit-pole">หมายเลขเสา</label><input class="input number" id="edit-pole" name="pole" required pattern="T[0-9]{4}" maxlength="5" value="${esc(p.pole || '')}" ${editing ? 'readonly' : ''}></div><div class="field"><label for="edit-location">ตำแหน่ง</label><input class="input" id="edit-location" name="location" value="${esc(p.location || '')}"></div><div class="field"><label for="edit-lat">ละติจูด</label><input class="input" id="edit-lat" name="lat" type="number" step="any" value="${p.lat ?? ''}"></div><div class="field"><label for="edit-lng">ลองจิจูด</label><input class="input" id="edit-lng" name="lng" type="number" step="any" value="${p.lng ?? ''}"></div><div class="field"><label for="edit-model">รุ่นโคม</label><input class="input" id="edit-model" name="model" value="${esc(p.model || '')}"></div><div class="field"><label for="edit-installed">ติดตั้งเมื่อ</label><input class="input" id="edit-installed" name="installedAt" value="${esc(p.installed_at || '')}"></div><div class="field full"><label for="edit-notes">บันทึก</label><textarea id="edit-notes" name="notes" rows="2">${esc(p.notes || '')}</textarea></div><label class="inline full"><input name="active" type="checkbox" ${p.active === 0 ? '' : 'checked'}> เปิดใช้เสานี้</label><div class="field-error full" data-error role="alert"></div><div class="dialog-actions full"><button type="button" class="button outline" data-close>กลับ</button><button class="button primary">บันทึกเสา</button></div></form>`);
   target.querySelector('form').addEventListener('submit', event => submitStaffForm(event, f => action('/api/admin/poles', { pole: control(f, 'pole').value.toUpperCase(), location: control(f, 'location').value, lat: control(f, 'lat').value, lng: control(f, 'lng').value, model: control(f, 'model').value, installedAt: control(f, 'installedAt').value, notes: control(f, 'notes').value, active: control(f, 'active').checked }, 'บันทึกข้อมูลเสาแล้ว'), formError));
+}
+
+function bulkPoleForm() {
+  const target = dialog(`<h2 id="dialog-title">เพิ่มหลายเสา</h2><p class="muted">พิมพ์ตัวเลขคั่นด้วยเว้นวรรค จุลภาค หรือขึ้นบรรทัดใหม่ ระบบจะเติม T และเลขศูนย์ให้เอง สูงสุดครั้งละ 100 เสา</p><form id="bulk-pole-form"><div class="field"><label for="bulk-poles">หมายเลขเสา</label><textarea class="input number" id="bulk-poles" name="poles" rows="5" autocomplete="off" spellcheck="false" placeholder="1, 2, 3" required aria-describedby="bulk-pole-preview"></textarea></div><div id="bulk-pole-preview" class="bulk-pole-preview" role="status">ตัวอย่าง: 1, 2, 3 → T0001, T0002, T0003</div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับ</button><button type="submit" class="button primary">เพิ่มเสา</button></div></form>`);
+  const form = target.querySelector('form'), input = control(form, 'poles'), preview = target.querySelector('#bulk-pole-preview');
+  const update = () => {
+    const result = parsePoleList(input.value);
+    preview.textContent = result.invalid.length ? `เลขไม่ถูกต้อง: ${result.invalid.slice(0, 3).join(', ')}`
+      : result.duplicates.length ? `มีเลขซ้ำ: ${result.duplicates.slice(0, 3).join(', ')}`
+      : result.tooMany ? 'เพิ่มได้ไม่เกินครั้งละ 100 เสา'
+      : result.poles.length ? `${result.poles.length} เสา: ${result.poles.slice(0, 12).join(', ')}${result.poles.length > 12 ? ' …' : ''}`
+      : 'ตัวอย่าง: 1, 2, 3 → T0001, T0002, T0003';
+    preview.dataset.invalid = String(!!(result.invalid.length || result.duplicates.length || result.tooMany));
+  };
+  input.addEventListener('input', update);
+  form.addEventListener('submit', event => submitStaffForm(event, async () => {
+    const result = parsePoleList(input.value);
+    if (!result.poles.length) throw new Error('กรอกหมายเลขเสาอย่างน้อย 1 หมายเลข');
+    if (result.invalid.length) throw new Error(`เลขเสาไม่ถูกต้อง: ${result.invalid.slice(0, 3).join(', ')}`);
+    if (result.duplicates.length) throw new Error(`มีหมายเลขซ้ำในรายการ: ${result.duplicates.slice(0, 3).join(', ')}`);
+    if (result.tooMany) throw new Error('เพิ่มได้ไม่เกินครั้งละ 100 เสา');
+    await action('/api/admin/poles/batch', { poles: result.poles }, `เพิ่มเสา ${result.poles.length} เสาแล้ว`);
+  }, formError));
 }
 
 async function lineSettings() {

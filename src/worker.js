@@ -1,5 +1,6 @@
 import { chatRoute } from './chat.js';
 import { receiveLineWebhook, lineStatus, selectLineGroup, pushLineText, notifyLineNewReport } from './line.js';
+import { normalizePoleInput } from '../public/pole-numbers.js';
 const COOKIE = 'lf_session';
 const DEVICE_COOKIE = 'lf_login_device';
 const LOGIN_FAILURE_LIMIT = 9;
@@ -455,6 +456,31 @@ async function upsertPole(request, env, data) {
   return { pole };
 }
 
+async function createPolesBatch(request, env, data) {
+  await actor(request, env, true);
+  if (!Array.isArray(data.poles) || data.poles.length < 1 || data.poles.length > 100) {
+    throw new HttpError(400, 'INVALID_POLES', 'กรอกหมายเลขเสา 1 ถึง 100 หมายเลข');
+  }
+  const poles = data.poles.map(normalizePoleInput);
+  if (poles.some(pole => !pole)) throw new HttpError(400, 'INVALID_POLE', 'หมายเลขเสาต้องเป็นตัวเลข 1 ถึง 4 หลัก');
+  if (new Set(poles).size !== poles.length) throw new HttpError(400, 'DUPLICATE_POLES', 'มีหมายเลขเสาซ้ำในรายการ');
+  const existing = await all(env.DB, `SELECT pole FROM poles WHERE pole IN (${poles.map(() => '?').join(',')})`, ...poles);
+  if (existing.length) throw new HttpError(409, 'POLE_EXISTS', `เสา ${existing.slice(0, 3).map(row => row.pole).join(', ')} มีอยู่แล้ว`);
+  const count = await one(env.DB, 'SELECT COUNT(*) AS total FROM poles');
+  if (count.total + poles.length > 1000) throw new HttpError(400, 'POLE_LIMIT', 'ระบบแสดงข้อมูลได้สูงสุด 1000 เสา กรุณาติดต่อผู้ดูแล');
+  const time = now();
+  try {
+    await env.DB.batch(poles.flatMap(pole => [
+      env.DB.prepare('INSERT INTO poles(pole,created_at,updated_at) VALUES(?,?,?)').bind(pole, time, time),
+      env.DB.prepare('INSERT INTO pole_work_state(pole,revision,updated_at) VALUES(?,0,?)').bind(pole, time)
+    ]));
+  } catch (error) {
+    if (/UNIQUE constraint failed/i.test(String(error.message))) throw new HttpError(409, 'POLE_EXISTS', 'มีหมายเลขเสาที่เพิ่งถูกเพิ่ม กรุณาโหลดรายการใหม่');
+    throw error;
+  }
+  return { poles, count: poles.length };
+}
+
 async function deletePole(request, env, poleValue, data) {
   const admin = await actor(request, env, true);
   const pole = poleNumber(poleValue);
@@ -837,6 +863,7 @@ export default {
       if (request.method === 'POST' && /^\/api\/admin\/jobs\/[a-f0-9]{32}\/note$/.test(url.pathname)) return ok(await saveNote(request, env, url.pathname.split('/')[4], await body(request)));
       if (request.method === 'POST' && /^\/api\/notifications\/[a-f0-9]{32}\/read$/.test(url.pathname)) return ok(await readNotification(request, env, url.pathname.split('/')[3]));
       if (request.method === 'POST' && /^\/api\/admin\/notifications\/[a-f0-9]{32}\/read$/.test(url.pathname)) return ok(await readNotification(request, env, url.pathname.split('/')[4]));
+      if (request.method === 'POST' && url.pathname === '/api/admin/poles/batch') return ok(await createPolesBatch(request, env, await body(request)), 201);
       if (request.method === 'POST' && url.pathname === '/api/admin/poles') return ok(await upsertPole(request, env, await body(request)));
       if (request.method === 'DELETE' && /^\/api\/admin\/poles\/T\d{4}$/.test(url.pathname)) return ok(await deletePole(request, env, url.pathname.split('/')[4], await body(request)));
       if (request.method === 'POST' && url.pathname === '/api/admin/assign') return ok(await assign(request, env, await body(request)));
