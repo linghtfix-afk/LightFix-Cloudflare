@@ -262,9 +262,9 @@ function renderRecentReports(target, hideEmpty = false, compact = false) {
 
 installMobilePickers();
 await Promise.allSettled([
-  document.fonts.load('400 16px PlexThai', 'ก'),
-  document.fonts.load('600 16px PlexThai', 'ก'),
-  document.fonts.load('700 16px PlexThai', 'ก'),
+  document.fonts.load('400 16px NotoSansThai', 'ก'),
+  document.fonts.load('600 16px NotoSansThai', 'ก'),
+  document.fonts.load('700 16px NotoSansThai', 'ก'),
 ]);
 const path = location.pathname;
 if (path === '/' || path === '/index.html') reportPage();
