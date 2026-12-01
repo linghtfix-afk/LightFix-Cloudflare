@@ -66,11 +66,12 @@ export function shell(content, current = '') {
   $('#app').innerHTML = `<header class="site-header"><div class="shell">
     <a class="brand" href="/" aria-label="LightFix หน้าแรก">${logoMark}</a>
     <a class="site-name" href="/" aria-label="LightFix หน้าแรก">light<span>fix</span></a>
+    <nav class="header-shortcuts" aria-label="ทางลัด"><a href="/board" ${current === 'board' ? 'aria-current="page"' : ''}>งานซ่อมในชุมชน</a><a href="/track" ${current === 'track' ? 'aria-current="page"' : ''}>เรื่องที่ฉันแจ้ง</a></nav>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="เปิดเมนู">เมนู</button>
     <nav id="site-nav" class="site-nav" aria-label="เมนูหลัก">
       <a href="/" ${current === 'report' ? 'aria-current="page"' : ''}>แจ้งไฟเสีย</a>
-      <a href="/board" ${current === 'board' ? 'aria-current="page"' : ''}>งานซ่อมในชุมชน</a>
-      <a href="/track" ${current === 'track' ? 'aria-current="page"' : ''}>เรื่องที่ฉันแจ้ง</a>
+      <a class="mobile-shortcut" href="/board" ${current === 'board' ? 'aria-current="page"' : ''}>งานซ่อมในชุมชน</a>
+      <a class="mobile-shortcut" href="/track" ${current === 'track' ? 'aria-current="page"' : ''}>เรื่องที่ฉันแจ้ง</a>
       <a href="/technician" ${current === 'technician' ? 'aria-current="page"' : ''}>ช่างไฟฟ้า</a>
       <a class="nav-cta" href="/admin" ${current === 'admin' ? 'aria-current="page"' : ''}>เจ้าหน้าที่</a>
     </nav></div></header><main id="main">${content}</main>

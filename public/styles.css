@@ -414,6 +414,7 @@ body{background:var(--page)}
 .site-name{font:800 1.95rem/1 LightFixLogo,sans-serif;letter-spacing:-.01em;color:var(--surface);text-decoration:none;white-space:nowrap}
 .site-name span{color:var(--action)}
 .site-name:hover{text-decoration:underline;text-decoration-color:var(--action)}
+.header-shortcuts{display:none}
 .menu-toggle{min-width:48px;min-height:48px;margin-left:auto;padding:7px;border-color:var(--deep-line);background:transparent;color:var(--surface)}
 .menu-toggle:hover{background:var(--deep-hover)}
 
@@ -1180,4 +1181,13 @@ body[data-view=tracking] .site-footer .shell>span:last-child{display:none}
   .tracking-page .recent-section .section-head { display: flex; flex-wrap: wrap; }
   .tracking-page .recent-section .section-head > .button { position: static; }
   .tracking-page .recent-section > p:last-child { margin-inline-end: 0; }
+}
+
+@media (min-width: 900px) {
+  .header-shortcuts { display:flex; align-items:center; gap:4px; margin-left:auto; }
+  .header-shortcuts a { display:inline-flex; align-items:center; min-height:44px; padding:9px 15px; border-radius:11px; color:var(--surface); text-decoration:none; font-size:.95rem; font-weight:600; white-space:nowrap; }
+  .header-shortcuts a:hover { background:var(--deep-hover); }
+  .header-shortcuts a[aria-current=page] { background:var(--deep-hover); box-shadow:inset 0 -3px var(--action); }
+  .site-header .menu-toggle { margin-left:8px; }
+  .site-nav .mobile-shortcut { display:none; }
 }
