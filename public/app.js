@@ -42,21 +42,22 @@ function reportPage() {
             <span id="symptom-error" class="field-error" role="status"></span></div>
           <div class="emergency-warning full" id="emergency-warning" hidden role="alert"><strong>อันตราย: อย่าเข้าใกล้หรือสัมผัสเสาและสายไฟ</strong><p>ถอยออกจากจุดอันตรายและแจ้งหน่วยงานฉุกเฉินในพื้นที่ทันที แบบฟอร์มนี้เป็นการแจ้งซ่อม ไม่ใช่ช่องทางรับเหตุฉุกเฉิน</p><span>หากสะดวก โปรดให้เบอร์หรือ LINE เพื่อให้เจ้าหน้าที่สอบถามตำแหน่งเพิ่มเติม</span></div>
           <div class="field full" id="other-symptom-field" hidden><label for="other-symptom">อธิบายอาการเพิ่มเติม <span class="required">*</span></label><textarea id="other-symptom" rows="2" maxlength="250" placeholder="เช่น โคมหลุดจากแขนเสา" aria-describedby="other-symptom-error"></textarea><span id="other-symptom-error" class="field-error" role="status"></span></div>
-          <div class="field"><label for="contact-type"><span class="section-number" aria-hidden="true">3</span> ช่องทางติดต่อ</label><select id="contact-type" name="contactType" aria-describedby="contact-help"><option value="none">ติดตามผ่านลิงก์เท่านั้น</option><option value="phone">เบอร์โทรศัพท์</option><option value="line">LINE ID</option><option value="email">อีเมล</option></select><span class="field-note" id="contact-help">ทุกเรื่องจะได้รับลิงก์ติดตามหลังส่งสำเร็จ เลือกเบอร์โทร LINE หรืออีเมล หากต้องการให้ติดต่อกลับ</span></div>
+          <div class="field full"><label for="reporter-name"><span class="section-number" aria-hidden="true">3</span> ชื่อผู้แจ้ง <span class="muted small">(ถ้าต้องการระบุ)</span></label><input class="input" id="reporter-name" name="reporterName" autocomplete="name" maxlength="120" aria-describedby="reporter-name-help"><span class="field-note" id="reporter-name-help">ชื่อจะแสดงเฉพาะในระบบของเจ้าหน้าที่และช่างไฟ</span></div>
+          <div class="field"><label for="contact-type">ช่องทางติดต่อ</label><select id="contact-type" name="contactType" aria-describedby="contact-help"><option value="none">ติดตามผ่านลิงก์เท่านั้น</option><option value="phone">เบอร์โทรศัพท์</option><option value="line">LINE ID</option><option value="email">อีเมล</option></select><span class="field-note" id="contact-help">ทุกเรื่องจะได้รับลิงก์ติดตามหลังส่งสำเร็จ เลือกเบอร์โทร LINE หรืออีเมล หากต้องการให้ติดต่อกลับ</span></div>
           <div class="field" id="contact-value-field" hidden><label for="contact-value" id="contact-value-label">เบอร์โทรศัพท์</label><input class="input" id="contact-value" name="contactValue" autocomplete="tel" inputmode="tel" placeholder="เบอร์ที่ติดต่อได้" aria-describedby="contact-error"><span id="contact-error" class="field-error" role="status"></span></div>
           <div class="field full"><span class="label"><span class="section-number" aria-hidden="true">4</span> รูปประกอบ <span class="muted small">(ถ้ามี)</span></span><div class="upload"><p class="field-note photo-privacy" id="photo-privacy">รูปจะปรากฏบนหน้าสาธารณะ กรุณาหลีกเลี่ยงใบหน้า เอกสาร และข้อมูลบัญชี</p><input aria-describedby="photo-privacy" class="visually-hidden" id="photo" aria-label="เลือกรูปจุดที่เสีย" name="photo" type="file" accept="image/jpeg,image/png,image/webp"><input class="visually-hidden" id="camera" aria-label="ถ่ายรูปจุดที่เสีย" aria-describedby="photo-privacy" type="file" accept="image/*" capture="environment"><label class="upload-button" for="camera">${uiIcon('camera')}ถ่ายรูป</label><label class="upload-button" for="photo">${uiIcon('image')}เลือกรูป</label><span class="upload-info"><span id="photo-name" role="status">ยังไม่ได้เลือกรูป</span> · JPG, PNG หรือ WebP ต้นฉบับไม่เกิน ${MAX_REPAIR_PHOTO_MB} MB</span><div id="photo-preview" hidden><button class="button ghost small" id="remove-photo" type="button">เอารูปออก</button></div></div></div>
           <div class="report-summary full" id="report-summary" role="status"><strong>สรุปก่อนส่ง</strong><span>เลือกเสาและอาการเพื่อดูข้อมูลที่กรอก</span></div>
         </div>
         <div id="form-error" class="field-error" role="alert"></div>
-        <div class="form-actions"><button class="button primary" type="submit" id="submit-report">ส่งเรื่องแจ้งไฟเสีย ${uiIcon('arrowRight')}</button><span class="small muted">อาการและรูปอาจแสดงบนหน้าสาธารณะ ข้อมูลผู้แจ้งเห็นเฉพาะเจ้าหน้าที่</span></div>
+        <div class="form-actions"><button class="button action-pill" type="submit" id="submit-report">ส่งเรื่องแจ้งไฟเสีย ${uiIcon('arrowRight')}</button><span class="small muted">อาการและรูปอาจแสดงบนหน้าสาธารณะ ข้อมูลผู้แจ้งเห็นเฉพาะเจ้าหน้าที่</span></div>
       </form>
     </section>
     <aside class="report-overview" aria-labelledby="overview-title"><h2 id="overview-title">สรุปก่อนส่ง</h2><dl><div><dt>หมายเลขเสา</dt><dd id="overview-pole">ยังไม่ระบุเสา</dd></div><div><dt>อาการที่พบ</dt><dd id="overview-symptom">ยังไม่เลือกอาการ</dd></div><div><dt>การติดต่อกลับ</dt><dd id="overview-contact">ติดตามผ่านลิงก์</dd></div><div><dt>รูปประกอบ</dt><dd id="overview-photo">ยังไม่ได้แนบรูป</dd></div></dl><p class="overview-privacy"><strong>ข้อมูลติดต่อเห็นเฉพาะเจ้าหน้าที่</strong><br>อาการและรูปอาจแสดงบนหน้าสาธารณะ</p></aside>
-    <details class="report-help"><summary>วิธีใช้งานและสถานะการซ่อม</summary><div class="route-panel"><h2>จากเสาที่เสีย<br>ไปสู่งานซ่อม</h2>
+    <div class="report-help"><button type="button" class="button outline report-help-trigger" id="report-help-trigger" aria-haspopup="dialog" aria-controls="report-help-dialog">วิธีใช้งานและสถานะการซ่อม</button><dialog class="dialog report-help-dialog" id="report-help-dialog" aria-labelledby="report-help-title"><form method="dialog" class="report-help-close"><button class="button outline small" autofocus>ปิด</button></form><div class="route-panel"><h2 id="report-help-title">จากเสาที่เสีย<br>ไปสู่งานซ่อม</h2>
       <ol class="route-steps"><li><b>1</b><div><strong>ระบุเสา</strong><span>ใส่หมายเลขบนป้าย</span></div></li><li><b>2</b><div><strong>บอกอาการ</strong><span>เลือกสิ่งที่พบและช่องทางติดต่อ</span></div></li><li><b>3</b><div><strong>เก็บลิงก์</strong><span>ดูสถานะได้หลังส่งเรื่อง</span></div></li></ol>
-      <div class="help-statuses"><h3>สถานะของเรื่องแจ้ง</h3><div class="status-legend">${[0,1,2].map(badge).join('')}</div><p>เก็บลิงก์หลังส่งเรื่องไว้ หรือเปิดเรื่องล่าสุดในอุปกรณ์นี้จากหน้าติดตาม</p><a href="/track">ไปหน้าติดตามเรื่อง</a></div></div></details>
+      <div class="help-statuses"><h3>สถานะของเรื่องแจ้ง</h3><div class="status-legend">${[0,1,2].map(badge).join('')}</div><p>เก็บลิงก์หลังส่งเรื่องไว้ หรือเปิดเรื่องล่าสุดในอุปกรณ์นี้จากหน้าติดตาม</p><a href="/track">ไปหน้าติดตามเรื่อง</a></div></div></dialog></div>
   </div><section class="shell recent-section" id="recent-reports" aria-label="เรื่องล่าสุดในอุปกรณ์นี้"></section>`, 'report');
-  $('.report-help').open = false;
+  document.querySelector('#report-help-trigger').addEventListener('click', () => document.querySelector('#report-help-dialog').showModal());
   renderRecentReports($('#recent-reports'), true);
   const form = $('#report-form');
   const pole = $('#pole');
@@ -150,6 +151,7 @@ async function submitReport(event) {
   const picked = form.querySelector('input[name=symptom]:checked')?.value || '';
   const otherDetail = $('#other-symptom').value.trim();
   const symptom = picked === 'อื่น ๆ' ? `อื่น ๆ: ${otherDetail}` : picked;
+  const reporterName = control(form, 'reporterName').value.trim();
   const contactType = control(form, 'contactType').value;
   const contactValue = control(form, 'contactValue').value.trim();
   $('#pole-error').className = 'field-error';
@@ -169,7 +171,7 @@ async function submitReport(event) {
   if (photoPending) { $('#form-error').textContent = 'กำลังเตรียมรูป กรุณารอสักครู่แล้วส่งอีกครั้ง'; return; }
   const button = $('#submit-report');
   const retryingUncertain = !!reportAttempt;
-  const payload = reportAttempt || Object.freeze({ pole, symptom, contactType, contactValue, photo:reportPhoto, requestId:reportRequestId });
+  const payload = reportAttempt || Object.freeze({ pole, symptom, reporterName, contactType, contactValue, photo:reportPhoto, requestId:reportRequestId });
   reportAttempt = payload; form.dataset.saving='true';
   const controls=[...form.querySelectorAll('input,select,textarea,button')].filter(control=>control!==button);
   controls.forEach(control=>control.disabled=true);

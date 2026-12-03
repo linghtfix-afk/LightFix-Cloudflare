@@ -229,6 +229,7 @@ async function createReport(env, data) {
   const pole = poleNumber(data.pole);
   const symptom = clean(data.symptom, 300);
   if (!symptom) throw new HttpError(400, 'SYMPTOM_REQUIRED', 'เลือกอาการหรืออธิบายปัญหา');
+  const reporterName = typeof data.reporterName === 'string' ? clean(data.reporterName, 120) : '';
   const requestedType = clean(data.contactType, 10);
   const value = contact(requestedType, data.contactValue);
   const type = requestedType === 'none' ? 'name' : requestedType;
@@ -246,10 +247,10 @@ async function createReport(env, data) {
   if (photo) await env.PHOTOS.put(key, photo.bytes, { httpMetadata: { contentType: photo.type } });
   try {
     const inserted = await env.DB.batch([
-      env.DB.prepare(`INSERT INTO reports(id,pole,symptom,contact_type,contact_value,before_photo_key,status,created_at,request_id)
-        SELECT ?,?,?,?,?,?,0,?,?
+      env.DB.prepare(`INSERT INTO reports(id,pole,symptom,contact_type,contact_value,before_photo_key,status,created_at,request_id,reporter_name)
+        SELECT ?,?,?,?,?,?,0,?,?,?
         WHERE (SELECT COUNT(*) FROM reports WHERE pole=? AND status=0)<3`)
-        .bind(reportId,pole,symptom,type,value,key,now(),requestId,pole),
+        .bind(reportId,pole,symptom,type,value,key,now(),requestId,reporterName,pole),
       env.DB.prepare(`INSERT INTO pole_work_state(pole,revision,updated_at,updated_by) SELECT ?,1,?,'ผู้แจ้งเหตุ' WHERE EXISTS(SELECT 1 FROM reports WHERE id=?) ON CONFLICT(pole) DO UPDATE SET revision=revision+1,updated_at=excluded.updated_at,updated_by=excluded.updated_by`).bind(pole,now(),reportId)
     ]);
     if (!inserted[0].meta.changes) throw new HttpError(409, 'POLE_LIMIT', 'เสานี้มีเรื่องรอรับหลายรายการแล้ว กรุณาดูหน้าติดตาม');
@@ -395,7 +396,7 @@ async function workspace(request, env, expectedRole) {
   const chatUnread = await one(env.DB, 'SELECT COUNT(*) AS count FROM chat_messages WHERE recipient_id=? AND read_at IS NULL', user.id);
   const result = {
     user: { id: user.id, username: user.username, name: user.display_name, role: user.role },
-    reports: reports.map(r => ({ ...publicReport(r), contactType: r.contact_type, contactValue: r.contact_value,
+    reports: reports.map(r => ({ ...publicReport(r), contactType: r.contact_type, contactValue: r.contact_value, reporterName: r.reporter_name,
       jobId: r.job_id, assignedId: r.assigned_user_id, instructions: r.instructions, dueAt: r.due_at })),
     jobs, poles, notifications, causes: CAUSES, chat_unread: chatUnread.count
   };

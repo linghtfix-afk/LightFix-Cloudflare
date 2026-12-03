@@ -3,7 +3,7 @@ import { mountChat } from './chat.js';
 import { mountPresence } from './staff-presence.js';
 import { syncMobilePicker } from './mobile-picker.js';
 import { groupReports, groupQueueReports, readFilters, queueReports } from './workflow.js';
-import { overviewCard, cancelWorkButton } from './overview-card.js';
+import { overviewCard, cancelWorkButton, reporterContact } from './overview-card.js';
 import { submitStaffForm, readWorkDraft, saveWorkDraft } from './staff-forms.js';
 import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, MAX_REPAIR_PHOTO_MB, repairPhotoSize, enhancePasswordFields, reveal, settle, skeleton } from './shared.js';
 import { uiIcon } from './ui-icons.js';
@@ -342,7 +342,7 @@ function queuePoleCard(group) {
     return `<li class="staff-record-body">
       <div class="queue-report-head"><h3>${esc(report.symptom)}</h3>${control}</div>
       <p class="muted">แจ้งเมื่อ ${date(report.at)}${completed?` · ผู้รับผิดชอบ: ${esc(reporterOwner)}`:''}</p>
-      <p class="record-photo-links"><span>${esc(report.contactValue||'ไม่ระบุตัวตน')}</span> · ${repairPhoto('before',report.hasBefore?report.id:null)}${report.hasAfter?` · ${repairPhoto('after',report.id)}`:''}</p>
+      <p class="record-photo-links"><span>${reporterContact(report)}</span> · ${repairPhoto('before',report.hasBefore?report.id:null)}${report.hasAfter?` · ${repairPhoto('after',report.id)}`:''}</p>
     </li>`;
   }).join('');
 
@@ -486,7 +486,7 @@ function poleRepairHistoryCard(job) {
 function poles() {
   const rows = state.data.poles;
   let listPage = 1, selected = '', detailTab = 'summary', requestVersion = 0, detailData, listScroll = 0;
-  content(`<div class="pole-browser"><section class="pole-master" aria-labelledby="poles-title"><div class="section-head"><h1 id="poles-title">ข้อมูลเสา</h1>${state.role === 'admin' ? '<button class="button primary" id="new-pole">เพิ่มเสา</button>' : ''}</div><p class="muted">เลือกเสาเพื่อดูสรุปและประวัติการซ่อม</p>
+  content(`<div class="pole-browser"><section class="pole-master" aria-labelledby="poles-title"><div class="section-head"><h1 id="poles-title">ข้อมูลเสา</h1>${state.role === 'admin' ? '<button type="button" class="button action-pill action-pill-add" id="new-pole"><span class="action-pill-plus" aria-hidden="true">+</span> เพิ่มเสา</button>' : ''}</div><p class="muted">เลือกเสาเพื่อดูสรุปและประวัติการซ่อม</p>
     <div class="pole-search"><label class="eyeless" for="pole-filter">ค้นหาเลขเสาหรือตำแหน่ง</label><input class="input" id="pole-filter" placeholder="ค้นหาเลขเสาหรือตำแหน่ง"></div>
     <p class="small muted" id="pole-count"></p><div class="pole-list" id="pole-rows" aria-label="รายการเสา"></div><div class="pole-pagination" id="pole-list-pages"></div></section>
     <section id="pole-reader" class="pole-reader" aria-label="รายละเอียดเสา" hidden><div class="empty">เลือกเสาจากรายการเพื่อดูข้อมูล</div></section></div>`);
@@ -567,7 +567,7 @@ function poleForm(p = {}) {
 }
 
 function bulkPoleForm() {
-  const target = dialog(`<h2 id="dialog-title">เพิ่มหลายเสา</h2><p class="muted">พิมพ์ตัวเลขคั่นด้วยเว้นวรรค จุลภาค หรือขึ้นบรรทัดใหม่ ระบบจะเติม T และเลขศูนย์ให้เอง สูงสุดครั้งละ 100 เสา</p><form id="bulk-pole-form"><div class="field"><label for="bulk-poles">หมายเลขเสา</label><textarea class="input number" id="bulk-poles" name="poles" rows="5" autocomplete="off" spellcheck="false" placeholder="1, 2, 3" required aria-describedby="bulk-pole-preview"></textarea></div><div id="bulk-pole-preview" class="bulk-pole-preview" role="status">ตัวอย่าง: 1, 2, 3 → T0001, T0002, T0003</div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับ</button><button type="submit" class="button primary">เพิ่มเสา</button></div></form>`);
+  const target = dialog(`<h2 id="dialog-title">เพิ่มหลายเสา</h2><p class="muted">พิมพ์ตัวเลขคั่นด้วยเว้นวรรค จุลภาค หรือขึ้นบรรทัดใหม่ ระบบจะเติม T และเลขศูนย์ให้เอง สูงสุดครั้งละ 100 เสา</p><form id="bulk-pole-form"><div class="field"><label for="bulk-poles">หมายเลขเสา</label><textarea class="input number" id="bulk-poles" name="poles" rows="5" autocomplete="off" spellcheck="false" placeholder="1, 2, 3" required aria-describedby="bulk-pole-preview"></textarea></div><div id="bulk-pole-preview" class="bulk-pole-preview" role="status">ตัวอย่าง: 1, 2, 3 → T0001, T0002, T0003</div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับ</button><button type="submit" class="button action-pill action-pill-add"><span class="action-pill-plus" aria-hidden="true">+</span> เพิ่มเสา</button></div></form>`);
   const form = target.querySelector('form'), input = control(form, 'poles'), preview = target.querySelector('#bulk-pole-preview');
   const update = () => {
     const result = parsePoleList(input.value);

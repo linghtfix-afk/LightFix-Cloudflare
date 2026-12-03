@@ -37,7 +37,7 @@ test('empty mounted chat renders its empty state and polling disables a deactiva
 
 function reportHarness(post){
   const nodes=new Map(),get=selector=>{if(!nodes.has(selector))nodes.set(selector,element());return nodes.get(selector);};
-  const fields={pole:get('#pole'),contactType:get('#contact-type'),contactValue:get('#contact-value')};
+  const fields={pole:get('#pole'),reporterName:get('#reporter-name'),contactType:get('#contact-type'),contactValue:get('#contact-value')};
   fields.pole.value='T0001';fields.contactType.value='none';
   const radio=element();radio.value='ไฟไม่ติด';
   const button=get('#submit-report'),form=element();form.elements={namedItem:name=>fields[name]};

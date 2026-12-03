@@ -27,6 +27,7 @@ export function fixture() {
   sqlite.exec(readFileSync(new URL('../../migrations/0004_chat.sql', import.meta.url), 'utf8'));
   sqlite.exec(readFileSync(new URL('../../migrations/0005_staff_profiles.sql', import.meta.url), 'utf8'));
   sqlite.exec(readFileSync(new URL('../../migrations/0006_line_notifications.sql', import.meta.url), 'utf8'));
+  sqlite.exec(readFileSync(new URL('../../migrations/0007_reporter_name.sql', import.meta.url), 'utf8'));
   let batchQueue = Promise.resolve();
   const DB = {
     prepare(sql) {

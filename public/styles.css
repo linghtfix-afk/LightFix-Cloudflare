@@ -750,7 +750,7 @@ h1,.page-title{color:var(--ink);font-size:2.1rem;line-height:1.3;letter-spacing:
 .report-redesign .form-grid{grid-template-columns:minmax(0,1fr);gap:24px}
 .report-redesign .field{gap:10px;min-width:0}
 .report-redesign .field>label,.report-redesign .field>.label{display:flex;align-items:center;gap:10px;font-weight:700}
-.report-redesign .section-number{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;border:0;border-radius:50%;background:var(--deep);color:var(--surface);font-size:.95rem;font-weight:700;box-shadow:none}
+.report-redesign .section-number{display:inline-grid;place-items:center;flex:none;width:28px;height:28px;border:0;border-radius:50%;background:var(--deep);color:var(--surface);font-family:system-ui,sans-serif;font-size:.95rem;font-weight:700;line-height:1;padding:0;box-shadow:none}
 .report-redesign .pole-input{height:56px;font-size:1.6rem;border:1.5px solid var(--ink);font-weight:700;letter-spacing:.015em}
 .report-redesign .field-note{font-size:.875rem;line-height:1.6}.report-redesign .field>p.field-note{margin:0}
 .report-redesign .symptoms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -771,10 +771,51 @@ h1,.page-title{color:var(--ink);font-size:2.1rem;line-height:1.3;letter-spacing:
 .report-redesign .upload-name,.report-redesign .upload-info,.report-redesign .upload>.field-note,.report-redesign #photo-preview{grid-column:1/-1;font-size:.875rem}
 .report-redesign #report-summary{display:grid;gap:6px;padding:16px;border-radius:16px;background:var(--subtle);font-size:.95rem;line-height:1.6}
 .report-redesign #report-summary span{color:var(--muted)}
-.report-redesign .form-actions{display:grid;gap:14px;margin-top:24px}.report-redesign #submit-report{width:100%;min-height:60px;border-radius:16px;font-size:1.05rem}
+.report-redesign .form-actions{display:grid;gap:14px;margin-top:24px}
+.button.action-pill {
+  background: #1a1a17;
+  border-color: #1a1a17;
+  border-radius: 999px;
+  color: #fff;
+  font-weight: 700;
+}
+.button.action-pill:not(:disabled):hover {
+  background: #33332d;
+  border-color: #33332d;
+  color: #fff;
+}
+.button.action-pill-add {
+  gap: 10px;
+  min-height: 48px;
+  padding-inline: 20px;
+}
+.action-pill-plus {
+  color: #ffbe00;
+  font-size: 1.4em;
+  line-height: 1;
+}
+.report-redesign #submit-report {
+  width: 100%;
+  min-height: 60px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px 8px 24px;
+  font-size: 1.05rem;
+  text-align: start;
+}
+.report-redesign #submit-report svg {
+  box-sizing: border-box;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 10px;
+  border-radius: 50%;
+  background: #ffbe00;
+  color: #1a1a17;
+}
 .report-redesign .form-actions>.small{font-size:.85rem;line-height:1.6}
 .report-redesign .report-overview{display:none}.report-redesign .report-help{position:static;grid-column:1/-1;max-width:100%}
-.report-redesign .report-help>summary{width:max-content;max-width:100%;font-size:.95rem;border-color:var(--line)}
+.report-redesign .report-help-trigger{max-width:100%;font-size:.95rem;border-color:var(--line)} .report-help-dialog .report-help-close{display:flex;justify-content:flex-end;margin-bottom:12px} html:has(.report-help-dialog[open]){overflow:hidden;scrollbar-gutter:stable}
 /* Registry and reading surface. */
 .pole-browser{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;align-items:start}
 .pole-master,.pole-reader{min-width:0}.pole-search{display:flex;gap:10px;align-items:center}.pole-search .input{width:100%;min-width:0;border:1.5px solid var(--ink)}.pole-search .button{flex:none}

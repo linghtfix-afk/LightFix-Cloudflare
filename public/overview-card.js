@@ -3,10 +3,11 @@ import { uiIcon } from './ui-icons.js';
 
 const contactLabel = type => ({ phone: 'โทรศัพท์', line: 'LINE', email: 'อีเมล', name: 'ชื่อ' })[type] || 'ข้อมูลผู้แจ้ง';
 const countLabel = count => `${count} เรื่องแจ้ง`;
-const reporterContact = report => {
+export const reporterContact = report => {
   const value=esc(report.contactValue || 'ไม่ได้ระบุ');
-  return report.contactType==='name' && /ติดตามผ่านลิงก์|ไม่ขอรับการติดต่อกลับ/.test(report.contactValue || '')
+  const contact = report.contactType==='name' && /ติดตามผ่านลิงก์|ไม่ขอรับการติดต่อกลับ/.test(report.contactValue || '')
     ? value : `${contactLabel(report.contactType)}: ${value}`;
+  return report.reporterName ? `ชื่อผู้แจ้ง: ${esc(report.reporterName)} · ${contact}` : contact;
 };
 const hazardIcon = uiIcon('warning', 18);
 const photoIcon = uiIcon('image', 18);
