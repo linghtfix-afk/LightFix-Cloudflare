@@ -5,9 +5,4 @@
 .staff-identity h2{min-width:0}.staff-identity h2 span{overflow-wrap:anywhere}
 .staff-rail-links{margin-bottom:18px}
 .staff-rail>#logout{margin-top:auto;width:100%;min-height:48px;border:1px solid var(--control-line);border-radius:12px;background:var(--surface);color:var(--ink);font-weight:600}
-@media(min-width:900px){
-  .staff-rail{position:fixed;inset:76px auto 0 0;z-index:10;display:flex;flex-direction:column;width:248px;height:calc(100dvh - 76px);min-height:0;overflow-y:auto;overscroll-behavior:contain;border-radius:0}
-  .staff-identity{display:flex}
-  .staff-rail-links{flex:none}
-  .staff-rail>#logout{margin-top:auto}
-}
+@media(min-width:900px){.staff-rail{display:flex;flex-direction:column;align-self:start;min-height:min(740px,calc(100dvh - 160px))}.staff-identity{display:flex}.staff-rail-links{flex:none}.staff-rail>#logout{margin-top:auto}}
