@@ -1,0 +1,1 @@
+ALTER TABLE reports ADD COLUMN reporter_name TEXT NOT NULL DEFAULT '';
