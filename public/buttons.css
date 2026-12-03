@@ -46,8 +46,6 @@
 .button.action-pill-add .action-pill-plus{color:var(--button-gold)}
 .report-redesign #submit-report .ui-icon{color:var(--button-ink)}
 .button:disabled{opacity:.55}
-.work-actions .button.primary{border-color:var(--button-ink);background:var(--button-ink);color:#fff}
-.work-actions .button.primary:hover:not(:disabled){background:var(--button-hover)}
 
 /* Compact actions keep their shape without turning navigation into a call to action. */
 .menu-toggle{border-radius:999px}
@@ -69,14 +67,11 @@
   color:#fff;
 }
 .receipt-page .receipt-primary:hover:not(:disabled){background:var(--button-hover)}
-.receipt-primary>span{color:var(--button-gold)}
 .receipt-actions .button,
 .tracking-actions .button,
 .staff-identity .button{border-color:var(--button-ink);background:var(--surface);color:var(--button-ink)}
 .tracking-page .recent-section .section-head>.button{padding-inline:16px;border:1px solid var(--button-ink);background:var(--surface)}
 .report-redesign .upload-button{border-radius:999px}
-.site-nav .nav-cta{border-radius:999px;background:var(--button-ink);color:#fff}
-.site-nav .nav-cta:hover{background:var(--button-hover)}
 .chat-send{background:var(--button-ink);color:var(--button-gold)}
 .chat-send:hover:not(:disabled){background:var(--button-hover)}
 .chat-offer-toggle{border:1px solid var(--button-ink);color:var(--button-ink)}
