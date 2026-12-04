@@ -5,7 +5,7 @@ import { syncMobilePicker } from './mobile-picker.js';
 import { groupReports, groupQueueReports, readFilters, queueReports } from './workflow.js';
 import { overviewCard, cancelWorkButton, reporterContact } from './overview-card.js';
 import { submitStaffForm, readWorkDraft, saveWorkDraft } from './staff-forms.js';
-import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, MAX_REPAIR_PHOTO_MB, repairPhotoSize, enhancePasswordFields, reveal, settle, skeleton } from './shared.js';
+import { $, control, esc, date, badge, api, post, shell, toast, showError, photoData, MAX_REPAIR_PHOTO_MB, repairPhotoSize, enhancePasswordFields, reveal, settle, skeleton, mapLocationMarkup } from './shared.js';
 import { uiIcon } from './ui-icons.js';
 import { parsePoleList } from './pole-numbers.js';
 
@@ -309,7 +309,7 @@ function reportResults(rows,d) {
   return groups.length?`<p class="queue-counts muted" role="status">${new Set(groups.map(group=>group.pole)).size} เสา · ${rows.length} เรื่องแจ้ง${status==='open'?` · รอรับ ${pending} เรื่อง · กำลังซ่อม ${active} เรื่อง`:''}</p><div class="work-grid queue-grid">${groups.map(queuePoleCard).join('')}</div>`:`<div class="empty"><p>ไม่พบเรื่องแจ้ง${state.reportQuery?`สำหรับ “${esc(state.reportQuery)}”`:''} ในตัวกรอง ${esc(({open:'เรื่องที่ต้องดำเนินการ','0':'รอรับเรื่อง','1':'กำลังซ่อม','2':'ซ่อมเสร็จ','3':'ยกเลิก',all:'ทุกสถานะ'})[state.reportStatus||'open'])}</p><button type="button" class="button outline small" data-clear-report-filters>ล้างตัวกรอง</button></div>`;
 }
 function queuePoleCard(group) {
-  const { jobs, users, user }=state.data;
+  const { jobs, users, user, poles }=state.data;
   const admin=state.role==='admin', pole=esc(group.pole), count=group.reports.length;
   const job=group.job, status=job?1:group.reports[0]?.status??0;
   const [statusText,statusClass]=[
@@ -352,7 +352,7 @@ function queuePoleCard(group) {
 
   return `<article class="panel staff-record-card" data-work-pole="${pole}">
     <header class="staff-record-head">
-      <div><h2 class="number">${pole} <small>×${count}</small></h2><p class="muted">${esc(group.location||'ยังไม่ระบุตำแหน่ง')}</p></div>
+      <div><h2 class="number">${pole} <small>×${count}</small></h2><p class="muted">${esc(group.location||'ยังไม่ระบุตำแหน่ง')}</p>${mapLocationMarkup(group.pole,poles,group.location,group)}</div>
       <span class="queue-status ${statusClass}">${statusText} · ${count} เรื่องแจ้ง</span>
     </header>
     ${group.urgent&&group.open.length?`<div class="queue-inline-danger">${uiIcon('warning',22)}<strong>เสี่ยงอันตราย: ${esc(dangerous.join(' · ')||'ตรวจสอบอาการแจ้ง')}</strong></div>`:''}
@@ -372,7 +372,7 @@ function repairPhoto(kind, reportId) {
   const phase=kind==='before'?'ก่อนซ่อม':'หลังซ่อม';
   const icon=uiIcon('image',18);
   return reportId
-    ? `<a href="/media/${encodeURIComponent(reportId)}/${kind}" target="_blank" rel="noopener">${icon} ดูรูป${phase}</a>`
+    ? `<a href="/media/${encodeURIComponent(reportId)}/${kind}">${icon} ดูรูป${phase}</a>`
     : `<span class="muted">${icon} ไม่มีรูป${phase}</span>`;
 }
 function activeCards(jobs) {

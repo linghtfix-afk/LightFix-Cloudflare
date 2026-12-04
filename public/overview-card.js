@@ -1,18 +1,19 @@
-import { date, esc } from './shared.js';
+import { date, esc, mapLocationMarkup } from './shared.js';
 import { uiIcon } from './ui-icons.js';
 
 const contactLabel = type => ({ phone: 'โทรศัพท์', line: 'LINE', email: 'อีเมล', name: 'ชื่อ' })[type] || 'ข้อมูลผู้แจ้ง';
 const countLabel = count => `${count} เรื่องแจ้ง`;
 export const reporterContact = report => {
-  const value=esc(report.contactValue || 'ไม่ได้ระบุ');
-  const contact = report.contactType==='name' && /ติดตามผ่านลิงก์|ไม่ขอรับการติดต่อกลับ/.test(report.contactValue || '')
+  const followsLink = report.contactType==='name' && /ติดตามผ่านลิงก์|ไม่ขอรับการติดต่อกลับ/.test(report.contactValue || '');
+  const value=esc(followsLink ? 'ติดตามผ่านลิงก์' : report.contactValue || 'ไม่ได้ระบุ');
+  const contact = report.contactType==='name' && followsLink
     ? value : `${contactLabel(report.contactType)}: ${value}`;
   return report.reporterName ? `ชื่อผู้แจ้ง: ${esc(report.reporterName)} · ${contact}` : contact;
 };
 const hazardIcon = uiIcon('warning', 18);
 const photoIcon = uiIcon('image', 18);
 const beforePhoto = report => report.hasBefore
-  ? `<a class="overview-photo-link" href="/media/${encodeURIComponent(report.id)}/before" target="_blank" rel="noopener" aria-label="ดูรูปก่อนซ่อมของเรื่อง ${esc(report.symptom || 'ไม่ระบุอาการ')} (เปิดแท็บใหม่)">${photoIcon} ดูรูปก่อนซ่อม</a>`
+  ? `<a class="overview-photo-link" href="/media/${encodeURIComponent(report.id)}/before" aria-label="ดูรูปก่อนซ่อมของเรื่อง ${esc(report.symptom || 'ไม่ระบุอาการ')}">${photoIcon} ดูรูปก่อนซ่อม</a>`
   : `<span class="overview-photo-missing">${photoIcon} ไม่มีรูปก่อนซ่อม</span>`;
 
 export function cancelWorkButton(pole, report) {
@@ -37,7 +38,7 @@ export function overviewCard(group, { active = false, viewerId = '', viewerName 
   const viewWork = `<button type="button" class="button outline" data-open-pole="${esc(group.pole)}">ดูงานของเสานี้</button>`;
 
   return `<article class="panel overview-card" data-work-pole="${esc(group.pole)}">
-    <div class="overview-card-head"><div><h3 class="number">${esc(group.pole)} <small>×${reports.length}</small></h3><p class="muted">${esc(group.location || 'ยังไม่ระบุตำแหน่ง')}</p></div><span class="overview-status ${active ? 'doing' : 'waiting'}">${status} · ${countLabel(reports.length)}</span></div>
+    <div class="overview-card-head"><div><h3 class="number">${esc(group.pole)} <small>×${reports.length}</small></h3><p class="muted">${esc(group.location || 'ยังไม่ระบุตำแหน่ง')}</p>${mapLocationMarkup(group.pole,[],group.location,group)}</div><span class="overview-status ${active ? 'doing' : 'waiting'}">${status} · ${countLabel(reports.length)}</span></div>
     ${group.urgent ? `<p class="overview-hazard">${hazardIcon}<span>เสี่ยงอันตราย: ${esc(dangerousSymptom || 'ตรวจสอบอาการก่อนเริ่มงาน')}</span></p>` : ''}
     <details class="staff-card-details"><summary>ดูรูปและรายละเอียด ${reports.length} เรื่อง</summary>
     <div class="overview-card-meta"><p>ผู้รับผิดชอบ: ${esc(owner)}</p>${group.dueAt ? `<p class="${group.dueAt < Date.now() ? 'overdue' : ''}">${group.dueAt < Date.now() ? 'เกินกำหนด' : 'กำหนดเสร็จ'} ${date(group.dueAt)}</p>` : ''}</div>

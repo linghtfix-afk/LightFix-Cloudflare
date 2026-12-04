@@ -12,7 +12,7 @@ function photoMarkup(r, id, phase) {
   const label = before ? 'ก่อนซ่อม' : 'หลังซ่อม';
   const available = before ? r.hasBefore : r.hasAfter;
   return `<figure class="tracking-photo"><div class="tracking-photo-slot">${available
-    ? `<a href="/media/${id}/${phase}" target="_blank" rel="noopener" aria-label="เปิดรูป${label}เสา ${esc(r.pole)} ขนาดเต็มในแท็บใหม่"><img src="/media/${id}/${phase}" alt="รูป${label}เสา ${esc(r.pole)}" width="400" height="400" loading="lazy"><span class="tracking-zoom">${zoom}</span></a>`
+    ? `<a href="/media/${id}/${phase}" aria-label="ดูรูป${label}เสา ${esc(r.pole)} ขนาดเต็ม"><img src="/media/${id}/${phase}" alt="รูป${label}เสา ${esc(r.pole)}" width="400" height="400" loading="lazy"><span class="tracking-zoom">${zoom}</span></a>`
     : `<div class="tracking-no-photo">${photoIcon}<span>ยังไม่มีรูป${label}</span></div>`}</div><figcaption>${label}${available ? ' · แตะเพื่อดูรูปเต็ม' : ''}</figcaption></figure>`;
 }
 

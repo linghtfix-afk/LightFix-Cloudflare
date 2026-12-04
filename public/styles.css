@@ -1130,6 +1130,23 @@ body[data-view=tracking] .site-footer .shell>span:last-child{display:none}
 @media (min-width: 900px) {
   #board-pole { max-width: 360px; }
 }
+
+/* Staff and public photo links open inside the same accessible image viewer. */
+.location-map-link { min-height: 38px; margin-top: 4px; }
+.photo-viewer-dialog {
+  width: min(calc(100vw - 24px), 1100px);
+  max-width: none;
+  max-height: 94dvh;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.photo-viewer-frame { position: relative; display: grid; place-items: center; min-height: 80px; }
+.photo-viewer-image { display: block; max-width: 100%; max-height: 88dvh; width: auto; height: auto; object-fit: contain; border-radius: 12px; background: var(--surface); }
+.photo-viewer-close { position: absolute; z-index: 1; top: 10px; right: 10px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid rgba(255,255,255,.75); border-radius: 50%; background: rgba(7,30,34,.78); color: white; font: 500 30px/1 var(--font); cursor: pointer; }
+.photo-viewer-close:hover { background: var(--deep); }
 @media (min-width: 1200px) {
   #staff-content[data-view=overview] .metric-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
