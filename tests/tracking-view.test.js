@@ -32,7 +32,8 @@ test('tracking escapes public notes and preserves independent before and after m
  assert.ok(html.includes('/media/'+id+'/before'));
  assert.equal(html.includes('/media/'+id+'/after'),false);
  assert.ok(html.includes('ยังไม่มีรูปหลังซ่อม'));
- assert.ok(html.includes('target="_blank" rel="noopener"'));
+ assert.ok(html.includes('aria-label="เปิดรูปก่อนซ่อมเสา T0005 ขนาดเต็ม"'));
+ assert.doesNotMatch(html,/<a[^>]*target="_blank"/);
 });
 
 test('copy-reference writes only the reference, while unsupported sharing copies the full tracking URL',async t=>{

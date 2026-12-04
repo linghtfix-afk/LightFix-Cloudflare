@@ -25,10 +25,11 @@ test('report text is escaped before it enters the card', () => {
   assert.match(html,/&lt;img src=x/);
 });
 
-test('before photo has an icon and opens a real media route only when present', () => {
+test('before photo has an icon and opens in the in-page viewer only when present', () => {
   const withPhoto={...report('r5','ไฟไม่ติด'),hasBefore:true};
   const html=overviewCard(group([withPhoto,report('r6','ไฟสว่างน้อย')]));
-  assert.match(html,/<a class="overview-photo-link" href="\/media\/r5\/before" target="_blank" rel="noopener"/);
+  assert.match(html,/<a class="overview-photo-link" href="\/media\/r5\/before" aria-label=/);
+  assert.doesNotMatch(html,/<a class="overview-photo-link"[^>]*target="_blank"/);
   assert.match(html,/<svg class="ui-icon" width="18" height="18"/);
   assert.match(html,/<\/svg> ดูรูปก่อนซ่อม<\/a>/);
   assert.match(html,/<span class="overview-photo-missing"><svg class="ui-icon"[\s\S]*?<\/svg> ไม่มีรูปก่อนซ่อม<\/span>/);
