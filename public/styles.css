@@ -1029,6 +1029,13 @@ body[data-view=tracking] .site-footer .shell>span:last-child{display:none}
 .queue-summary-list{display:grid;gap:10px;margin:14px 0;padding:0;list-style:none}
 .queue-summary-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;min-width:0;padding:13px 15px;border:1px solid var(--line);border-radius:13px;background:var(--page)}
 .queue-summary-copy{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.queue-summary-title{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.queue-summary-title .badge{flex:none;white-space:nowrap}
+.report-status-dot{display:inline-block;flex:none;width:11px;height:11px;border:2px solid currentColor;border-radius:50%;vertical-align:middle}
+.report-status-dot.wait{background:var(--pending);color:var(--pending-ink)}
+.report-status-dot.doing{background:var(--working);color:var(--working-ink)}
+.report-status-dot.done{background:var(--complete);color:var(--complete-ink)}
+.report-status-dot.cancel{background:var(--danger-soft);color:var(--danger-ink)}
 .queue-summary-copy strong{line-height:1.4}
 .queue-summary-copy .muted{font-size:.9rem;line-height:1.4}
 .queue-summary-copy .record-photo-links{margin:4px 0 0;font-size:.92rem;line-height:1.5}
@@ -1259,4 +1266,3 @@ body[data-view=tracking] .site-footer .shell>span:last-child{display:none}
   .site-header .menu-toggle { margin-left:8px; }
   .site-nav .mobile-shortcut { display:none; }
 }
-

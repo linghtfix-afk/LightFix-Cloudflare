@@ -330,20 +330,17 @@ function queuePoleCard(group) {
       return `<button type="button" class="button outline queue-receive" data-start-pole="${pole}" data-start-report="${esc(report.id)}" aria-label="รับเรื่อง ${esc(report.symptom)} ของเสา ${pole}">รับงานนี้</button>`;
     }
     if(admin&&report.status<2) return cancelWorkButton(group.pole,report);
-    return badge(report.status);
+    return '';
   };
-  const rows=group.reports.map(report=>{
+  const summaryRows=group.reports.map(report=>{
     const completed=report.status===2;
     const reportJob=completed?jobs.find(item=>item.id===report.jobId):null;
     const reporterOwner=reportJob?.technician_name||users?.find(item=>item.id===(reportJob?.assigned_user_id||reportJob?.technician_id))?.display_name||'ไม่ระบุช่าง';
     const assignedTo=completed?reporterOwner:owner;
+    const reportStatusLabel=['รอรับเรื่อง','กำลังซ่อม','ซ่อมเสร็จ','ยกเลิก'][report.status]||'ไม่ทราบสถานะ';
+    const reportStatus=`<span class="report-status-dot ${['wait','doing','done','cancel'][report.status]||'wait'}" title="${reportStatusLabel}" aria-hidden="true"></span><span class="visually-hidden">สถานะ: ${reportStatusLabel}</span>`;
     return `<li class="queue-summary-row">
-      <div class="queue-summary-copy">
-        <strong>${esc(report.symptom||'ไม่ระบุอาการ')}</strong>
-        <span class="muted">แจ้งเมื่อ ${date(report.at)}</span>
-        <span class="muted">ผู้รับผิดชอบ: ${esc(assignedTo)}</span>
-        <p class="record-photo-links"><span>${reporterContact(report)}</span> · ${repairPhoto('before',report.hasBefore?report.id:null)}${report.hasAfter?` · ${repairPhoto('after',report.id)}`:''}</p>
-      </div>
+      <div class="queue-summary-copy"><div class="queue-summary-title"><strong>${esc(report.symptom||'ไม่ระบุอาการ')}</strong>${reportStatus}</div><span class="muted">แจ้งเมื่อ ${date(report.at)}</span><span class="muted">ผู้รับผิดชอบ: ${esc(assignedTo)}</span><p class="record-photo-links"><span>${reporterContact(report)}</span> · ${repairPhoto('before',report.hasBefore?report.id:null)}${report.hasAfter?` · ${repairPhoto('after',report.id)}`:''}</p></div>
       ${reportControl(report)}
     </li>`;
   }).join('');
@@ -361,7 +358,7 @@ function queuePoleCard(group) {
     ${group.dueAt?`<p class="small ${overdue?'overdue':'muted'}">${overdue?'เกินกำหนด':'กำหนดเสร็จ'} ${date(group.dueAt)}</p>`:''}
     ${instructions?`<p class="queue-inline-instruction">รายละเอียดงาน: ${esc(instructions)}</p>`:''}
     ${job?.public_note?`<p class="queue-inline-instruction"><strong>บันทึกล่าสุด:</strong> ${esc(job.public_note)}</p>`:''}
-    <ul class="queue-summary-list" aria-label="เรื่องแจ้งของเสา ${pole}">${rows}</ul>
+    <ul class="queue-summary-list" aria-label="เรื่องแจ้งของเสา ${pole}">${summaryRows}</ul>
     ${actions.length?`<div class="queue-inline-actions">${actions.join('')}</div>`:''}
     ${canReceive&&count>1?`<div class="queue-inline-actions"><button type="button" class="button primary" data-start-pole="${pole}">รับทั้ง ${count} เรื่อง</button></div>`:''}
   </article>`;
@@ -686,4 +683,3 @@ function editHistory(j) {
   const target = dialog(`<h2 id="dialog-title">แก้ไขประวัติเสา ${esc(j.pole)}</h2><form id="history-form"><div class="field"><label for="history-cause">สาเหตุ</label><select id="history-cause" name="cause">${state.data.causes.map(c => `<option value="${esc(c)}" ${j.cause === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div><div class="field"><label for="history-detail">รายละเอียดสาเหตุ</label><textarea id="history-detail" name="causeDetail" rows="2">${esc(j.cause_detail)}</textarea></div><div class="field"><label for="history-note">บันทึกสาธารณะ</label><textarea id="history-note" name="note" rows="2">${esc(j.public_note)}</textarea></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับ</button><button class="button primary">บันทึกการแก้ไข</button></div></form>`);
   target.querySelector('form').addEventListener('submit', event => submitStaffForm(event, f => action(`/api/admin/history/${j.id}`, { cause: control(f, 'cause').value, causeDetail: control(f, 'causeDetail').value, note: control(f, 'note').value }, 'แก้ไขประวัติแล้ว'), formError));
 }
-
