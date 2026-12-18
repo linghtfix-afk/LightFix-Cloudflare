@@ -16,7 +16,7 @@ test('empty mounted chat renders its empty state and polling disables a deactiva
   const context={serialTasks,mergeMessages,draftMayClear,uncertainInvite,uiIcon:()=>'<svg></svg>',profileEditor:()=>({destroy(){}}),avatarMarkup:()=>'',skeleton:()=>'<div class="skeleton"></div>',installEmojiPicker(){},esc:String,date:String,messageDay:()=>'',emojiOnly:()=>false,
     api:async path=>path==='/api/chat/contacts'?{contacts:[contact()],profile:{display_name:'ฉัน'}}:{messages:[],updates:[],more:false},post:async()=>{},
     document:{hidden:false,activeElement:null,hasFocus:()=>false,querySelector:()=>null,querySelectorAll:()=>[],body:element(),addEventListener(){},removeEventListener(){}},
-    window:{addEventListener(){},removeEventListener(){}},ResizeObserver:class{observe(){}disconnect(){}},setInterval:fn=>{poll=fn;return 1;},clearInterval(){},queueMicrotask,crypto:{randomUUID:()=> 'key'},root};
+    window:{matchMedia:()=>({matches:false}),addEventListener(){},removeEventListener(){}},ResizeObserver:class{observe(){}disconnect(){}},setInterval:fn=>{poll=fn;return 1;},clearInterval(){},queueMicrotask,crypto:{randomUUID:()=> 'key'},root};
   runInNewContext(source('chat.js').replace(/^import .*;\r?\n/gm,'').replace('export function mountChat','function mountChat')+'\nglobalThis.stop=mountChat(root,{user:{id:"me",name:"ฉัน"},role:"admin"});',context);
   await flush();
   get('.chat-contacts').click({target:{closest:()=>({dataset:{peer:'peer'},hasAttribute:()=>false})}});
