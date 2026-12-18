@@ -564,7 +564,15 @@ async function finishJob(request, env, jobId, data) {
   if (!CAUSES.includes(cause) || (cause === 'อื่น ๆ' && !detail)) throw new HttpError(400, 'CAUSE_REQUIRED', 'เลือกสาเหตุที่ตรวจพบ');
   const photo = decodePhoto(data.photo);
   if (!photo) throw new HttpError(400, 'PHOTO_REQUIRED', 'เพิ่มรูปหลังซ่อมก่อนปิดงาน');
-  const reports = await all(env.DB, 'SELECT id,before_photo_key FROM reports WHERE job_id=? AND status=1', jobId);
+  const allReports = await all(env.DB, 'SELECT id,before_photo_key FROM reports WHERE job_id=? AND status=1', jobId);
+  const reportId = data.reportId;
+  if (reportId !== undefined && (typeof reportId !== 'string' || !/^[a-f0-9]{32}$/.test(reportId) || !allReports.some(r => r.id === reportId))) {
+    throw new HttpError(409, 'STATUS_CHANGED', 'เรื่องนี้เปลี่ยนสถานะแล้ว กรุณาโหลดงานล่าสุด');
+  }
+  if (!allReports.length) throw new HttpError(409, 'STATUS_CHANGED', 'ไม่มีเรื่องที่กำลังซ่อม');
+  const reports = reportId ? allReports.filter(r => r.id === reportId) : allReports;
+  const partial = !!reportId && allReports.length > 1;
+  const completedJobId = partial ? id() : jobId;
   const repairFolder = `repaired/${job.pole}/${jobId}-${id()}`;
   const key = `${repairFolder}/after/${job.pole}.${photo.ext}`;
   const createdKeys = [];
@@ -581,24 +589,37 @@ async function finishJob(request, env, jobId, data) {
       createdKeys.push(newKey);
       movedPhotos.push({ id: report.id, oldKey: report.before_photo_key, newKey });
     }
+    const completedAt = now();
+    const closeJob = partial
+      ? env.DB.prepare(`INSERT INTO jobs(id,pole,status,started_at,completed_at,after_photo_key,public_note,cause,cause_detail,technician_id,assigned_user_id,instructions,due_at)
+          SELECT ?,pole,2,started_at,?,?,?,?,?,technician_id,assigned_user_id,instructions,due_at FROM jobs
+          WHERE id=? AND status=1 AND EXISTS(SELECT 1 FROM reports WHERE id=? AND job_id=? AND status=1)`)
+        .bind(completedJobId, completedAt, key, clean(data.note, 500), cause, detail, jobId, reportId, jobId)
+      : env.DB.prepare(`UPDATE jobs SET status=2,completed_at=?,after_photo_key=?,cause=?,cause_detail=?,public_note=?
+          WHERE id=? AND status=1 AND (SELECT COUNT(*) FROM reports WHERE job_id=? AND status=1)=?`)
+        .bind(completedAt, key, cause, detail, clean(data.note, 500), jobId, jobId, reports.length);
+    const closeReports = partial
+      ? env.DB.prepare(`UPDATE reports SET status=2,job_id=? WHERE id=? AND job_id=? AND status=1
+          AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND status=2 AND after_photo_key=?)`)
+        .bind(completedJobId, reportId, jobId, completedJobId, key)
+      : env.DB.prepare(`UPDATE reports SET status=2 WHERE job_id=? AND status=1
+          AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND status=2 AND after_photo_key=?)`).bind(jobId, jobId, key);
     const result = await commitWork(env, user, job.pole, data.workRevision, [
-      env.DB.prepare(`UPDATE jobs SET status=2,completed_at=?,after_photo_key=?,cause=?,cause_detail=?,public_note=?
-        WHERE id=? AND status=1 AND (SELECT COUNT(*) FROM reports WHERE job_id=? AND status=1)=?`)
-        .bind(now(), key, cause, detail, clean(data.note, 500), jobId, jobId, reports.length),
-      env.DB.prepare(`UPDATE reports SET status=2 WHERE job_id=? AND status=1
-        AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND status=2 AND after_photo_key=?)`).bind(jobId, jobId, key),
-      ...movedPhotos.map(({ id: reportId, newKey }) => env.DB.prepare(`UPDATE reports SET before_photo_key=?
+      closeJob, closeReports,
+      ...movedPhotos.map(({ id: movedId, newKey }) => env.DB.prepare(`UPDATE reports SET before_photo_key=?
         WHERE id=? AND job_id=? AND status=2 AND EXISTS(SELECT 1 FROM jobs WHERE id=? AND after_photo_key=?)`)
-        .bind(newKey, reportId, jobId, jobId, key))
+        .bind(newKey, movedId, completedJobId, completedJobId, key))
     ]);
-    if (!result[0].meta.changes) throw new HttpError(409, 'STATUS_CHANGED', 'งานเปลี่ยนสถานะแล้ว กรุณารีเฟรช');
+    if (result[0].meta.changes !== 1 || result[1].meta.changes !== reports.length) {
+      throw new HttpError(409, 'STATUS_CHANGED', 'งานเปลี่ยนสถานะแล้ว กรุณารีเฟรช');
+    }
     await Promise.allSettled(movedPhotos.map(({ oldKey }) => env.PHOTOS.delete(oldKey)));
   } catch (e) {
     await discardUnreferencedPhotos(env, createdKeys);
     throw e;
   }
-  await audit(env.DB, user.username, 'finish', jobId);
-  return { id: jobId };
+  await audit(env.DB, user.username, 'finish', completedJobId);
+  return { id: completedJobId };
 }
 
 async function assign(request, env, data) {
@@ -883,3 +904,4 @@ export default {
     }
   }
 };
+
