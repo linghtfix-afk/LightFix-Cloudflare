@@ -9,14 +9,14 @@ const roleName=role=>role==='admin'?'เจ้าหน้าที่':'ช่�
 const presenceMarkup=online=>`<span class="chat-presence ${online?'is-online':'is-offline'}"><i aria-hidden="true"></i>${online?'ออนไลน์':'ออฟไลน์'}</span>`;
 const offerLabel={pending:'รอช่างตอบรับ',accepted:'รับงานแล้ว',declined:'ปฏิเสธงานแล้ว',expired:'คำเชิญหมดอายุ'};
 
-export function mountChat(root,{user,role,notifications=[]}) {
+export function mountChat(root,{user,role,notifications=[],onClose}) {
   let disposed=false,peer=null,contacts=[],rows=[],more=false,busy=false,system=false,query='',timer,readThrough=0,generation=0,contactSignature='';
   const drafts=new Map(), pending=new Map(), draftVersions=new Map(), invitePending=new Map(), enqueue=serialTasks();
   let refreshPromise,readBusy=false,offerGeneration=0,myProfile={display_name:user.name};
   const version=id=>draftVersions.get(id)||0;
   const alignThread=()=>root.style.setProperty('--chat-header-bottom',`${Math.max(0,document.querySelector('.site-header')?.getBoundingClientRect().bottom||64,document.querySelector('.site-header>.shell')?.getBoundingClientRect().bottom||0)}px`);
   root.innerHTML=`<div class="chat-title"><h1>ข้อความ</h1><span class="muted">พูดคุยและประสานงานในทีม</span></div>
-  <div class="chat-layout"><section class="chat-people" aria-label="รายชื่อคู่สนทนา"><div class="chat-people-head"><div class="chat-people-title"><h2>แชทในทีม</h2><button type="button" class="button ghost small chat-own-profile" aria-label="แก้ไขโปรไฟล์ของฉัน">โปรไฟล์</button></div><p class="chat-presence-note">สถานะเมื่อเปิดพื้นที่ทำงาน</p><label class="chat-search">${icon('search')}<input type="search" placeholder="ค้นหาชื่อในทีม" aria-label="ค้นหาคู่สนทนา"></label></div><div class="chat-contacts"></div></section>
+  <div class="chat-layout"><section class="chat-people" aria-label="รายชื่อคู่สนทนา"><div class="chat-people-head"><div class="chat-people-title"><h2>แชทในทีม</h2>${onClose?`<button type="button" class="chat-close" aria-label="ปิดแชทและกลับเมนูงาน" title="ปิดแชท">${icon('close')}</button>`:''}</div><p class="chat-presence-note">สถานะเมื่อเปิดพื้นที่ทำงาน</p><label class="chat-search">${icon('search')}<input type="search" placeholder="ค้นหาชื่อในทีม" aria-label="ค้นหาคู่สนทนา"></label></div><div class="chat-contacts"></div></section>
   <section class="chat-thread" aria-label="บทสนทนา"><div class="chat-placeholder">${icon('chat')}<h2>เริ่มคุยกับทีม</h2><p>เลือกชื่อเจ้าหน้าที่หรือช่างไฟฟ้า<br>เพื่อส่งข้อความและประสานงาน</p></div></section></div><p class="chat-global-error" role="status"></p>`;
   const syncChrome=()=>{
     document.body.style.setProperty('--staff-chat-header-height',`${document.querySelector('.site-header')?.getBoundingClientRect().height||96}px`);alignThread();
@@ -25,7 +25,9 @@ export function mountChat(root,{user,role,notifications=[]}) {
   const $=s=>root.querySelector(s), error=message=>{if(!disposed) $('.chat-global-error').textContent=message;};
   const editor=profileEditor(root,saved=>{myProfile=saved;user.name=saved.display_name;document.querySelectorAll('.staff-identity h2 span').forEach(e=>e.textContent=saved.display_name);updateOwnAvatar();refresh();});
   const openProfile=()=>editor.open().catch(e=>error(e.message));
-  $('.chat-own-profile').onclick=openProfile;
+  $('.chat-close')?.addEventListener('click',()=>onClose?.());
+  const logEndVisible=log=>{const r=log.getBoundingClientRect();return r.bottom>=0&&r.bottom<=window.innerHeight+40;};
+  const scrollToLogEnd=log=>{const bottom=log.getBoundingClientRect().bottom;if(bottom>window.innerHeight-90)window.scrollBy({top:bottom-window.innerHeight+90,behavior:'instant'});};
   function updateOwnAvatar(){root.querySelectorAll('.chat-self-avatar').forEach(e=>e.innerHTML=avatarMarkup(myProfile));}
   const alive=(id,stamp=generation)=>!disposed && peer?.id===id && !system && stamp===generation;
   function renderContacts(){
@@ -47,9 +49,10 @@ export function mountChat(root,{user,role,notifications=[]}) {
     if(note){note.textContent=peer.active?'':'ส่งข้อความไม่ได้ เนื่องจากบัญชีนี้ปิดใช้งาน';note.parentElement.hidden=!!peer.active;}
   }
   function back(){
-    const returnTarget=system?'[data-system]':peer?`[data-peer="${peer.id}"]`:'.chat-own-profile';
+    const returnTarget=system?'[data-system]':peer?`[data-peer="${peer.id}"]`:'.chat-search input';
     saveDraft();generation++;peer=null;system=false;
     $('.chat-layout').classList.remove('is-thread');renderContacts();
+    if(window.matchMedia('(max-width:899px)').matches)window.scrollTo({top:0,behavior:'instant'});
     // Restore navigation focus without opening the phone's search keyboard.
     $(returnTarget)?.focus({preventScroll:true});
   }
@@ -66,7 +69,7 @@ export function mountChat(root,{user,role,notifications=[]}) {
     const resizeInput=()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,120)+'px';};resizeInput();
     $('.chat-compose').onsubmit=send;
     $('.chat-send').disabled=busy||!contact.active;
-    $('.chat-log').addEventListener('scroll',()=>{markVisible().catch(e=>error(e.message));},{passive:true});
+    if(window.matchMedia('(max-width:899px)').matches)$('.chat-thread').scrollIntoView({block:'start',behavior:'instant'});
     $('.chat-offer-toggle')?.addEventListener('click',offerForm);
     await refresh();
   }
@@ -78,13 +81,14 @@ export function mountChat(root,{user,role,notifications=[]}) {
       const day=messageDay(m.created_at),dayBreak=day!==lastDay?`<div class="chat-day"><time>${esc(day)}</time></div>`:'';lastDay=day;
       return `${dayBreak}<article class="chat-message ${mine?'is-mine':''} ${m.kind==='text'&&emojiOnly(m.body)?'is-emoji':''}"><div class="chat-bubble">${m.kind==='offer'?`<div class="chat-offer-label">${icon('work')} คำเชิญรับงาน · ${esc(m.pole)}</div>`:''}<p>${esc(m.body)}</p>${m.kind==='offer'?`<div class="chat-offer-state ${m.offer_status}">${offerLabel[m.offer_status]}</div>${m.offer_status==='pending'&&!mine?`<div class="chat-offer-actions"><button class="button primary small" data-respond="${m.id}" data-decision="accepted">รับงานนี้</button><button class="button outline small" data-respond="${m.id}" data-decision="declined">ปฏิเสธ</button></div>`:''}${m.offer_status==='accepted'&&!mine?'<p class="small">งานนี้อยู่ใน “งานของฉัน” แล้ว</p>':''}`:''}</div><div class="chat-message-meta"><time>${date(m.created_at)}</time>${mine?`<span>${m.read_at?'อ่านแล้ว '+icon('checks'):'ส่งแล้ว'}</span>`:''}</div></article>`;
     }).join(''):'<div class="chat-conversation-empty"><h3>เริ่มบทสนทนา</h3><p>ทักทายหรือสอบถามเรื่องงานได้เลย</p></div>'}`;
-    log.scrollTop=stick?log.scrollHeight:Math.max(0,oldTop+(prepend?log.scrollHeight-oldHeight:0));
+    if(prepend)window.scrollBy({top:log.scrollHeight-oldHeight,behavior:'instant'});
+    else if(stick)requestAnimationFrame(()=>{if(log.isConnected)scrollToLogEnd(log);});
     $('.chat-older')?.addEventListener('click',loadOlder);
     root.querySelectorAll('[data-respond]').forEach(b=>b.onclick=()=>respond(b));
   }
   async function markVisible(){
     const target=peer?.id,stamp=generation,log=$('.chat-log');
-    if(!target||!log||readBusy||document.hidden||!document.hasFocus()||log.scrollHeight-log.scrollTop-log.clientHeight>40)return;
+    if(!target||!log||readBusy||document.hidden||!document.hasFocus()||!logEndVisible(log))return;
     const incoming=rows.filter(m=>m.recipient_id===user.id).at(-1)?.id||0;
     if(incoming<=readThrough)return;readBusy=true;
     try{await post(`/api/chat/${target}/read`,{through:incoming});if(!alive(target,stamp))return;readThrough=incoming;const c=contacts.find(c=>c.id===target);if(c)c.unread=0;renderContacts();}
@@ -104,7 +108,7 @@ export function mountChat(root,{user,role,notifications=[]}) {
         if(target&&alive(target,stamp)){
           const after=rows.at(-1)?.id;
           const result=await api(`/api/chat/${target}${after?`?after=${after}`:''}`);if(!alive(target,stamp))return;
-          const log=$('.chat-log'),stick=!rows.length||log.scrollHeight-log.scrollTop-log.clientHeight<40;
+          const log=$('.chat-log'),stick=!rows.length||logEndVisible(log);
           const next=mergeMessages(rows,[...(result.updates||[]),...result.messages]);
           if(!after)more=result.more;
           if(!after||JSON.stringify(next)!==JSON.stringify(rows)){rows=next;renderMessages(stick);}
@@ -198,6 +202,8 @@ export function mountChat(root,{user,role,notifications=[]}) {
   });
   $('.chat-search input').oninput=event=>{query=event.target.value;renderContacts();};
   $('.chat-contacts').innerHTML=skeleton('contacts', 'กำลังโหลดรายชื่อ');
+  const onPageScroll=()=>{markVisible().catch(e=>error(e.message));};window.addEventListener('scroll',onPageScroll,{passive:true});
   refresh();timer=setInterval(refresh,6000);const visibility=()=>{if(!document.hidden)refresh();};document.addEventListener('visibilitychange',visibility);window.addEventListener('focus',visibility);
-  return ()=>{disposed=true;generation++;chromeObserver.disconnect();siteHeader?.removeEventListener('transitionend',syncChrome);window.removeEventListener('resize',syncChrome);window.removeEventListener('scroll',syncChrome);document.body.style.removeProperty('--staff-chat-header-height');clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('focus',visibility);drafts.clear();pending.clear();editor.destroy();};
+  return ()=>{disposed=true;generation++;window.removeEventListener('scroll',onPageScroll);chromeObserver.disconnect();siteHeader?.removeEventListener('transitionend',syncChrome);window.removeEventListener('resize',syncChrome);window.removeEventListener('scroll',syncChrome);document.body.style.removeProperty('--staff-chat-header-height');clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('focus',visibility);drafts.clear();pending.clear();editor.destroy();};
 }
+

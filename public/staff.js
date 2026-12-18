@@ -10,6 +10,7 @@ import { uiIcon } from './ui-icons.js';
 import { parsePoleList } from './pole-numbers.js';
 
 let stopChat = () => {};
+let previousChatTab = '';
 let stopPresence;
 let workspaceProfile;
 const state = { role: '', tab: 'overview', data: null };
@@ -151,6 +152,7 @@ function renderWorkspace() {
   focusViewHeading();
 }
 function navigateTab(tab) {
+  if(tab==='messages'&&state.tab!=='messages')previousChatTab=state.tab;
   if (tab === 'reports' && state.role === 'technician') {
     state.reportStatus = '0';
     state.reportQuery = '';
@@ -679,7 +681,7 @@ function resetUser(u) {
 
 function messages() {
   content('<div id="staff-chat"></div>');
-  stopChat = mountChat($('#staff-chat'), {user:state.data.user,role:state.role,workspace:state.data,notifications:state.data.notifications});
+  stopChat = mountChat($('#staff-chat'), {user:state.data.user,role:state.role,workspace:state.data,notifications:state.data.notifications,onClose:()=>navigateTab(previousChatTab || (state.role==='admin'?'overview':'mywork'))});
 }
 
 function history() {
@@ -691,4 +693,5 @@ function editHistory(j) {
   const target = dialog(`<h2 id="dialog-title">แก้ไขประวัติเสา ${esc(j.pole)}</h2><form id="history-form"><div class="field"><label for="history-cause">สาเหตุ</label><select id="history-cause" name="cause">${state.data.causes.map(c => `<option value="${esc(c)}" ${j.cause === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div><div class="field"><label for="history-detail">รายละเอียดสาเหตุ</label><textarea id="history-detail" name="causeDetail" rows="2">${esc(j.cause_detail)}</textarea></div><div class="field"><label for="history-note">บันทึกสาธารณะ</label><textarea id="history-note" name="note" rows="2">${esc(j.public_note)}</textarea></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับ</button><button class="button primary">บันทึกการแก้ไข</button></div></form>`);
   target.querySelector('form').addEventListener('submit', event => submitStaffForm(event, f => action(`/api/admin/history/${j.id}`, { cause: control(f, 'cause').value, causeDetail: control(f, 'causeDetail').value, note: control(f, 'note').value }, 'แก้ไขประวัติแล้ว'), formError));
 }
+
 
