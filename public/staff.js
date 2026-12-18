@@ -248,7 +248,7 @@ function clearAccountDrafts() {
   try { Object.keys(sessionStorage).filter(key=>key.startsWith(prefix)).forEach(key=>sessionStorage.removeItem(key)); } catch {}
 }
 function attachDraft(form, type, job) {
-  const key = draftKey(type,job.id), draft = readDraft(key);
+  const key = draftKey(type,job.draftId || job.id), draft = readDraft(key);
   form.dataset.jobId = job.id; form.dataset.pole = job.pole;
   const fields = [...form.elements].filter(el=>['note','cause','causeDetail'].includes(el.name));
   if (draft) for (const field of fields) if (typeof draft.fields[field.name] === 'string') field.value = draft.fields[field.name];
@@ -297,7 +297,7 @@ function bindWorkActions() {
     button.addEventListener('click', () => receiveReports(button));
   });
   root.querySelectorAll('[data-note]').forEach(button=>button.addEventListener('click',()=>noteJob(button.dataset.note)));
-  root.querySelectorAll('[data-finish]').forEach(button=>button.addEventListener('click',()=>finishJob(button.dataset.finish)));
+  root.querySelectorAll('[data-finish]').forEach(button=>button.addEventListener('click',()=>finishJob(button.dataset.finish,button.dataset.finishReport)));
   root.querySelectorAll('[data-cancel-pole]').forEach(button => {
     button.addEventListener('click', () => cancelPole(button.dataset.cancelPole, button.dataset.cancelReport));
   });
@@ -329,6 +329,9 @@ function queuePoleCard(group) {
     if(canReceive&&report.status===0) {
       return `<button type="button" class="button outline queue-receive" data-start-pole="${pole}" data-start-report="${esc(report.id)}" aria-label="รับเรื่อง ${esc(report.symptom)} ของเสา ${pole}">รับงานนี้</button>`;
     }
+    if(!admin&&report.status===1&&job&&report.jobId===job.id&&(job.assigned_user_id||job.technician_id)===user.id) {
+      return `<button type="button" class="button outline queue-receive" data-finish="${esc(job.id)}" data-finish-report="${esc(report.id)}" aria-label="ซ่อมเสร็จเรื่อง ${esc(report.symptom)}">ซ่อมเสร็จเรื่องนี้</button>`;
+    }
     if(admin&&report.status<2) return cancelWorkButton(group.pole,report);
     return '';
   };
@@ -347,11 +350,14 @@ function queuePoleCard(group) {
 
   const actions=[];
   if(admin&&(group.open.length||job)) actions.push(cancelWorkButton(group.pole));
-  if(!admin&&job) actions.push(`<button class="button primary" data-finish="${esc(job.id)}">ปิดงานซ่อม</button>`,`<button class="button outline" data-note="${esc(job.id)}">บันทึกความคืบหน้า</button>`);
+  if(!admin&&job) {
+    if(count>1) actions.push(`<button class="button primary" data-finish="${esc(job.id)}">ซ่อมเสร็จทั้ง ${count} เรื่อง</button>`);
+    actions.push(`<button class="button outline" data-note="${esc(job.id)}">บันทึกความคืบหน้า</button>`);
+  }
 
   return `<article class="panel staff-record-card" data-work-pole="${pole}">
     <header class="staff-record-head">
-      <div><h2 class="number">${pole} <small>×${count}</small></h2><p class="muted">${esc(group.location||'ยังไม่ระบุตำแหน่ง')}</p>${mapLocationMarkup(group.pole,poles,group.location,group)}</div>
+      <div><h2 class="number">${pole}</h2><p class="muted">${esc(group.location||'ยังไม่ระบุตำแหน่ง')}</p>${mapLocationMarkup(group.pole,poles,group.location,group)}</div>
       <span class="queue-status ${statusClass}">${statusText} · ${count} เรื่องแจ้ง</span>
     </header>
     ${group.urgent&&group.open.length?`<div class="queue-inline-danger">${uiIcon('warning',22)}<strong>เสี่ยงอันตราย: ${esc(dangerous.join(' · ')||'ตรวจสอบอาการแจ้ง')}</strong></div>`:''}
@@ -445,14 +451,16 @@ function noteJob(jobId) {
   const form=target.querySelector('form'), draft=attachDraft(form,'note',job);
   form.addEventListener('submit',event=>submitStaffForm(event, f=>action(`${base()}/jobs/${jobId}/note`,{note:control(f,'note').value},'บันทึกความคืบหน้าแล้ว',draft.clear),formError));
 }
-function finishJob(jobId) {
+function finishJob(jobId,reportId) {
   const job=state.data.jobs.find(item=>item.id===jobId);
-  const target=dialog(`<h2 id="dialog-title">ปิดงานเสา ${esc(job.pole)}</h2><p>ตรวจรูปหลังซ่อมและสาเหตุก่อนส่ง ข้อความและรูปอาจแสดงต่อสาธารณะ</p><form id="finish-form"><div class="field"><label for="finish-cause">สาเหตุ <span class="required">*</span></label><select id="finish-cause" name="cause" required><option value="">เลือกสาเหตุ</option>${state.data.causes.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div><div class="field"><label for="finish-detail">รายละเอียดสาเหตุ (ถ้ามี)</label><textarea id="finish-detail" name="causeDetail" rows="2"></textarea></div><div class="field"><label for="finish-note">บันทึกสำหรับผู้แจ้ง</label><textarea id="finish-note" name="note" rows="2" maxlength="500">${esc(job.public_note)}</textarea></div><div class="field"><label for="finish-photo">รูปหลังซ่อม <span class="required">*</span></label><input id="finish-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required aria-describedby="finish-photo-help finish-photo-status"><span class="field-note" id="finish-photo-help">ถ่ายรูปหรือเลือกจากเครื่อง · JPG, PNG หรือ WebP ต้นฉบับไม่เกิน ${MAX_REPAIR_PHOTO_MB} MB ระบบย่อรูปก่อนส่ง</span><span class="field-note" id="finish-photo-status" data-photo-status role="status"></span><figure class="repair-photo-preview" data-photo-preview hidden><figcaption></figcaption><button class="button outline small" type="button" data-remove-photo>นำรูปนี้ออก</button></figure></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับและเก็บร่าง</button><button class="button primary" type="submit">ยืนยันปิดงาน</button></div></form>`);
-  const form=target.querySelector('form'), draft=attachDraft(form,'finish',job);
+  const report=reportId&&state.data.reports.find(item=>item.id===reportId&&item.jobId===jobId&&item.status===1);
+  if(!job||(reportId&&!report))return toast('กรุณาโหลดงานล่าสุด');
+  const target=dialog(`<h2 id="dialog-title">${report?`ซ่อมเสร็จเรื่องนี้ · ${esc(job.pole)}`:`ปิดงานเสา ${esc(job.pole)}`}</h2><p>${report?`อาการ: ${esc(report.symptom)} · `:''}ตรวจรูปหลังซ่อมและสาเหตุก่อนส่ง ข้อความและรูปอาจแสดงต่อสาธารณะ</p><form id="finish-form"><div class="field"><label for="finish-cause">สาเหตุ <span class="required">*</span></label><select id="finish-cause" name="cause" required><option value="">เลือกสาเหตุ</option>${state.data.causes.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div><div class="field"><label for="finish-detail">รายละเอียดสาเหตุ (ถ้ามี)</label><textarea id="finish-detail" name="causeDetail" rows="2"></textarea></div><div class="field"><label for="finish-note">บันทึกสำหรับผู้แจ้ง</label><textarea id="finish-note" name="note" rows="2" maxlength="500">${esc(job.public_note)}</textarea></div><div class="field"><label for="finish-photo">รูปหลังซ่อม <span class="required">*</span></label><input id="finish-photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required aria-describedby="finish-photo-help finish-photo-status"><span class="field-note" id="finish-photo-help">ถ่ายรูปหรือเลือกจากเครื่อง · JPG, PNG หรือ WebP ต้นฉบับไม่เกิน ${MAX_REPAIR_PHOTO_MB} MB ระบบย่อรูปก่อนส่ง</span><span class="field-note" id="finish-photo-status" data-photo-status role="status"></span><figure class="repair-photo-preview" data-photo-preview hidden><figcaption></figcaption><button class="button outline small" type="button" data-remove-photo>นำรูปนี้ออก</button></figure></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับและเก็บร่าง</button><button class="button primary" type="submit">ยืนยันปิดงาน</button></div></form>`);
+  const form=target.querySelector('form'), draft=attachDraft(form,'finish',report?{...job,draftId:jobId+'-'+reportId}:job);
   form.addEventListener('submit',event=>submitStaffForm(event,async f=>{
     const photo=draft.photo()||await photoData(control(f,'photo').files[0]);
     if(!photo)throw new Error('เลือกรูปหลังซ่อมและตรวจภาพก่อนปิดงาน');
-    await action(`${base()}/jobs/${jobId}/finish`,{cause:control(f,'cause').value,causeDetail:control(f,'causeDetail').value,note:control(f,'note').value,photo},'ปิดงานซ่อมแล้ว',draft.clear);
+    await action(`${base()}/jobs/${jobId}/finish`,{cause:control(f,'cause').value,causeDetail:control(f,'causeDetail').value,note:control(f,'note').value,photo,...(reportId?{reportId}:{})},reportId?'ซ่อมเสร็จเรื่องที่เลือกแล้ว':'ปิดงานซ่อมแล้ว',draft.clear);
   },formError));
 }
 
@@ -683,3 +691,4 @@ function editHistory(j) {
   const target = dialog(`<h2 id="dialog-title">แก้ไขประวัติเสา ${esc(j.pole)}</h2><form id="history-form"><div class="field"><label for="history-cause">สาเหตุ</label><select id="history-cause" name="cause">${state.data.causes.map(c => `<option value="${esc(c)}" ${j.cause === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div><div class="field"><label for="history-detail">รายละเอียดสาเหตุ</label><textarea id="history-detail" name="causeDetail" rows="2">${esc(j.cause_detail)}</textarea></div><div class="field"><label for="history-note">บันทึกสาธารณะ</label><textarea id="history-note" name="note" rows="2">${esc(j.public_note)}</textarea></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับ</button><button class="button primary">บันทึกการแก้ไข</button></div></form>`);
   target.querySelector('form').addEventListener('submit', event => submitStaffForm(event, f => action(`/api/admin/history/${j.id}`, { cause: control(f, 'cause').value, causeDetail: control(f, 'causeDetail').value, note: control(f, 'note').value }, 'แก้ไขประวัติแล้ว'), formError));
 }
+

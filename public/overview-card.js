@@ -45,7 +45,7 @@ export function overviewCard(group, { active = false, viewerId = '', viewerName 
   const viewWork = `<button type="button" class="button outline" data-open-pole="${esc(group.pole)}">ดูงานของเสานี้</button>`;
 
   return `<article class="panel overview-card" data-work-pole="${esc(group.pole)}">
-    <div class="overview-card-head"><div><h3 class="number">${esc(group.pole)} <small>×${reports.length}</small></h3><p class="muted">${esc(group.location || 'ยังไม่ระบุตำแหน่ง')}</p>${mapLocationMarkup(group.pole,[],group.location,group)}</div><span class="overview-status ${active ? 'doing' : 'waiting'}">${status} · ${countLabel(reports.length)}</span></div>
+    <div class="overview-card-head"><div><h3 class="number">${esc(group.pole)}</h3><p class="muted">${esc(group.location || 'ยังไม่ระบุตำแหน่ง')}</p>${mapLocationMarkup(group.pole,[],group.location,group)}</div><span class="overview-status ${active ? 'doing' : 'waiting'}">${status} · ${countLabel(reports.length)}</span></div>
     ${group.urgent ? `<p class="overview-hazard">${hazardIcon}<span>เสี่ยงอันตราย: ${esc(dangerousSymptom || 'ตรวจสอบอาการก่อนเริ่มงาน')}</span></p>` : ''}
     <details class="staff-card-details"><summary>ดูรูปและรายละเอียด ${reports.length} เรื่อง</summary>
     <div class="overview-card-meta"><p>ผู้รับผิดชอบ: ${esc(owner)}</p>${group.dueAt ? `<p class="${group.dueAt < Date.now() ? 'overdue' : ''}">${group.dueAt < Date.now() ? 'เกินกำหนด' : 'กำหนดเสร็จ'} ${date(group.dueAt)}</p>` : ''}</div>
@@ -54,3 +54,4 @@ export function overviewCard(group, { active = false, viewerId = '', viewerName 
     </details>
   </article>`;
 }
+
