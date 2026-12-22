@@ -33,7 +33,9 @@ export async function staffPage(role) {
   try {
     const me = await api(`${base()}/auth/me`);
     if (me.role !== role) return loginPage('บัญชีนี้ใช้กับพื้นที่อื่น กรุณาเข้าสู่ระบบให้ตรงบทบาท');
+    if (me.mfaRequired) return mfaChallengePage(me);
     if (me.mustChangePassword) return changePasswordPage(me);
+    if (me.mfaSetupRequired) return mfaEnrollmentPage();
     await loadWorkspace();
   } catch (error) {
     if (error.code === 'LOGIN_REQUIRED') loginPage();
@@ -66,11 +68,38 @@ function loginPage(message = '') {
     button.disabled = true; button.textContent = 'กำลังเข้าสู่ระบบ…'; $('#login-error').textContent = '';
     try {
       const result = await post(`${base()}/auth/login`, { role: state.role, username: control(form, 'username').value.trim(), password: control(form, 'password').value });
-      if (result.user.mustChangePassword) changePasswordPage(result.user); else await loadWorkspace();
+      if (result.user.mfaRequired) mfaChallengePage(result.user); else if (result.user.mustChangePassword) changePasswordPage(result.user); else if(result.user.mfaSetupRequired) mfaEnrollmentPage(); else await loadWorkspace();
     } catch (error) { $('#login-error').textContent = error.message; button.disabled = false; button.textContent = 'เข้าสู่ระบบ'; }
   });
   $('#show-register').addEventListener('click', registerPage);
   focusViewHeading();
+}
+
+function mfaChallengePage(me) {
+  $('#staff-root').innerHTML=`<div class="login-wrap"><div class="panel"><h1>ยืนยันตัวตน</h1><p>กรอกรหัส 6 หลักจากแอป Authenticator หรือรหัสสำรองที่ยังไม่ได้ใช้</p><form id="mfa-challenge"><div class="field"><label for="mfa-code">รหัสยืนยัน</label><input id="mfa-code" class="input" name="token" autocomplete="one-time-code" required></div><div class="field-error" data-error role="alert"></div><button class="button primary" type="submit">ยืนยัน</button></form><button class="button ghost" id="mfa-logout">กลับไปเข้าสู่ระบบ</button></div></div>`;
+  $('#mfa-challenge').addEventListener('submit',event=>submitStaffForm(event,async form=>{await post(`${base()}/auth/mfa/verify`,{token:control(form,'token').value.trim()});if(me.mustChangePassword)changePasswordPage(me);else await loadWorkspace();},formError));
+  $('#mfa-logout').addEventListener('click',async()=>{await post(`${base()}/auth/logout`);loginPage();});focusViewHeading();
+}
+
+function mfaEnrollmentPage() {
+  $('#staff-root').innerHTML='<div class="login-wrap"><div class="panel"><h1>ตั้งค่าการยืนยันตัวตน</h1><p>ก่อนใช้งาน ให้เพิ่มบัญชีในแอป Authenticator และเก็บรหัสสำรองไว้ในที่ปลอดภัย</p><button type="button" id="mfa-begin" class="button primary">ตั้งค่า Authenticator</button><button type="button" id="mfa-leave" class="button ghost">ออกจากระบบ</button></div></div><dialog class="dialog" id="task-dialog" aria-labelledby="dialog-title"></dialog>';
+  $('#mfa-begin').onclick=mfaSetupDialog;
+  $('#mfa-leave').onclick=async()=>{await post(`${base()}/auth/logout`);loginPage();};
+  focusViewHeading();
+}
+
+function mfaSetupDialog() {
+  const target=dialog(`<h2 id="dialog-title">ตั้งค่า Authenticator</h2><p>เตรียมแอป Authenticator บนมือถือ แล้วกรอกรหัสผ่านเพื่อเริ่มตั้งค่า</p><form id="mfa-setup"><div class="field"><label for="mfa-password">รหัสผ่านปัจจุบัน</label><input class="input" id="mfa-password" name="password" type="password" autocomplete="current-password" required></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับ</button><button class="button primary" type="submit">เริ่มตั้งค่า</button></div></form>`);
+  target.querySelector('form').addEventListener('submit',event=>submitStaffForm(event,async form=>{
+    const setup=await post(`${base()}/auth/mfa/setup`,{password:control(form,'password').value});
+    target.innerHTML=`<h2 id="dialog-title">เพิ่มบัญชีในแอป</h2><p>ในแอป Authenticator เลือกเพิ่มบัญชีด้วยคีย์ แล้วใส่คีย์ด้านล่าง เก็บคีย์นี้เป็นความลับ</p><p class="track-link number">${esc(setup.secret)}</p><form id="mfa-enable"><div class="field"><label for="mfa-first-code">รหัส 6 หลักจากแอป</label><input id="mfa-first-code" name="token" class="input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-cancel>ยกเลิก</button><button class="button primary" type="submit">เปิดใช้งาน</button></div></form>`;
+    target.querySelector('[data-cancel]').addEventListener('click',()=>target.close());
+    target.querySelector('form').addEventListener('submit',event=>submitStaffForm(event,async form=>{
+      const result=await post(`${base()}/auth/mfa/enable`,{token:control(form,'token').value.trim()});
+      target.innerHTML=`<h2 id="dialog-title">เก็บรหัสสำรอง</h2><p>แต่ละรหัสใช้ได้ครั้งเดียว เก็บไว้ในที่ปลอดภัย ระบบจะแสดงครั้งเดียว</p><pre class="track-link">${result.recoveryCodes.map(esc).join('\n')}</pre><button type="button" class="button primary" id="mfa-finished">เก็บรหัสแล้ว</button>`;
+      target.querySelector('#mfa-finished').addEventListener('click',()=>{target.close();loadWorkspace();});
+    },formError));
+  },formError));
 }
 
 function registerPage() {
@@ -102,7 +131,7 @@ function changePasswordPage(me) {
     event.preventDefault(); const form = event.currentTarget;
     if (control(form, 'password').value !== control(form, 'confirm').value) return $('#change-error').textContent = 'รหัสผ่านทั้งสองช่องไม่ตรงกัน';
     const button = form.querySelector('button:not([type=button])'); button.disabled = true; button.textContent = 'กำลังบันทึก…';
-    try { await post(`${base()}/auth/change-password`, { password: control(form, 'password').value }); toast('ตั้งรหัสผ่านใหม่แล้ว'); await loadWorkspace(); }
+    try { await post(`${base()}/auth/change-password`, { password: control(form, 'password').value }); toast('ตั้งรหัสผ่านใหม่แล้ว'); const me=await api(`${base()}/auth/me`); if(me.mfaSetupRequired)mfaEnrollmentPage();else await loadWorkspace(); }
     catch (error) { $('#change-error').textContent = error.message; button.disabled = false; button.textContent = 'บันทึกรหัสใหม่'; }
   });
 }
@@ -128,9 +157,10 @@ function renderWorkspace() {
   const secondary = admin ? [['poles','ข้อมูลเสา'],['users','บัญชีผู้ใช้'],['history','ประวัติซ่อม'],['line','แจ้งเตือน LINE']] : [['poles','ข้อมูลเสา'],['history','ประวัติซ่อม']];
   const tabIcons={overview:'work',reports:'list',jobs:'wrench',mywork:'work',messages:'chat',poles:'location',users:'users',history:'history',line:'bell'};
   const buttons = tabs => tabs.map(([key,label]) => `<button type="button" data-tab="${key}" ${state.tab === key ? 'aria-current="page"' : ''}>${uiIcon(tabIcons[key],20)}<span>${label}</span></button>`).join('');
-  $('#staff-root').innerHTML = `<div class="staff-layout"><aside class="staff-rail" id="staff-rail"><div class="staff-identity"><button class="staff-profile-button" type="button" aria-label="แก้ไขรูปโปรไฟล์ของฉัน">${avatarMarkup({name:data.user.name})}</button><h2>${roleLabel(state.role)}<span>${esc(data.user.name)}</span></h2></div><nav class="staff-rail-links" aria-label="เมนูพื้นที่ทำงาน"><div class="staff-nav-group"><h3>งานหลัก</h3>${buttons(primary)}</div><div class="staff-nav-group"><h3>ข้อมูลเพิ่มเติม</h3>${buttons(secondary)}</div></nav><button id="logout" class="button ghost small" type="button">ออกจากระบบ</button></aside><div class="staff-main"><div id="staff-content"></div></div></div><dialog class="dialog" id="task-dialog" aria-labelledby="dialog-title"></dialog>`;
+  $('#staff-root').innerHTML = `<div class="staff-layout"><aside class="staff-rail" id="staff-rail"><div class="staff-identity"><button class="staff-profile-button" type="button" aria-label="แก้ไขรูปโปรไฟล์ของฉัน">${avatarMarkup({name:data.user.name})}</button><h2>${roleLabel(state.role)}<span>${esc(data.user.name)}</span></h2></div><nav class="staff-rail-links" aria-label="เมนูพื้นที่ทำงาน"><div class="staff-nav-group"><h3>งานหลัก</h3>${buttons(primary)}</div><div class="staff-nav-group"><h3>ข้อมูลเพิ่มเติม</h3>${buttons(secondary)}</div></nav>${data.user.mfaEnabled?'':`<button class="button ghost small" type="button" data-mfa-setup>ตั้งค่า Authenticator</button>`}<button id="logout" class="button ghost small" type="button">ออกจากระบบ</button></aside><div class="staff-main"><div id="staff-content"></div></div></div><dialog class="dialog" id="task-dialog" aria-labelledby="dialog-title"></dialog>`;
   $('#site-nav .mobile-staff-nav')?.remove();
-  $('#site-nav').insertAdjacentHTML('beforeend', `<div class="mobile-staff-nav" role="group" aria-label="เมนูพื้นที่${roleLabel(state.role)}"><p>พื้นที่${roleLabel(state.role)}</p><button type="button" data-mobile-profile>โปรไฟล์ของฉัน</button>${buttons(primary)}${buttons(secondary)}<button type="button" data-mobile-logout>ออกจากระบบ</button></div>`);
+  $('#site-nav').insertAdjacentHTML('beforeend', `<div class="mobile-staff-nav" role="group" aria-label="เมนูพื้นที่${roleLabel(state.role)}"><p>พื้นที่${roleLabel(state.role)}</p><button type="button" data-mobile-profile>โปรไฟล์ของฉัน</button>${buttons(primary)}${buttons(secondary)}${data.user.mfaEnabled?'':`<button type="button" data-mfa-setup>ตั้งค่า Authenticator</button>`}<button type="button" data-mobile-logout>ออกจากระบบ</button></div>`);
+  document.querySelectorAll('[data-mfa-setup]').forEach(button=>button.addEventListener('click',()=>{if(button.closest('.mobile-staff-nav')&&$('#site-nav.open'))$('.menu-toggle').click();mfaSetupDialog();}));
   const profileButton=$('.staff-profile-button'),owner=data.user.id;
   const updateProfile=profile=>{if(state.data?.user.id===owner&&profileButton.isConnected)profileButton.innerHTML=avatarMarkup(profile);};
   workspaceProfile=profileEditor($('#staff-root'),updateProfile);
@@ -304,6 +334,14 @@ function bindWorkActions() {
     button.addEventListener('click', () => cancelPole(button.dataset.cancelPole, button.dataset.cancelReport));
   });
   root.querySelectorAll('[data-open-pole]').forEach(button=>button.addEventListener('click',()=>{state.reportStatus='open';state.reportQuery=button.dataset.openPole;saveFilters();navigateTab('reports');}));
+  root.querySelectorAll('[data-photo-privacy]').forEach(button=>button.addEventListener('click',()=>photoPrivacyDialog(button.dataset.photoPrivacy)));
+}
+function photoPrivacyDialog(reportId) {
+  const report=state.data.reports.find(item=>item.id===reportId);
+  if(!report?.photoPrivacy)return;
+  const settings=report.photoPrivacy;
+  const target=dialog(`<h2 id="dialog-title">การแสดงรูปสาธารณะ</h2><p>เรื่อง ${esc(report.symptom)} · เสา ${esc(report.pole)}</p><p class="muted">ซ่อนรูปจากหน้าสาธารณะโดยเก็บไฟล์ต้นฉบับไว้ สำเนาที่เคยดาวน์โหลดไปแล้วจะยังอยู่</p><form id="photo-privacy-form"><label class="inline"><input type="checkbox" name="hideBefore" ${settings.hideBefore?'checked':''} ${!settings.hasBefore?'disabled':''}> ซ่อนรูปก่อนซ่อม ${!settings.hasBefore?'(ไม่มีรูป)':''}</label><label class="inline"><input type="checkbox" name="hideAfter" ${settings.hideAfter?'checked':''} ${!settings.hasAfter?'disabled':''}> ซ่อนรูปหลังซ่อม ${!settings.hasAfter?'(ไม่มีรูป)':''}</label><div class="field"><label for="photo-privacy-reason">เหตุผล</label><textarea id="photo-privacy-reason" name="reason" maxlength="500" required></textarea></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับ</button><button type="submit" class="button primary">บันทึก</button></div></form>`);
+  target.querySelector('form').addEventListener('submit',event=>submitStaffForm(event,form=>action(`/api/admin/reports/${report.id}/photo-privacy`,{hideBefore:control(form,'hideBefore').checked,hideAfter:control(form,'hideAfter').checked,reason:control(form,'reason').value},'บันทึกการแสดงรูปแล้ว'),formError));
 }
 function reportResults(rows,d) {
   const status=state.reportStatus||'open', groups=groupQueueReports(rows,d.jobs,d.users||[],d.poles,status).sort((a,b)=>Number(b.urgent)-Number(a.urgent)||a.firstAt-b.firstAt);
@@ -345,8 +383,8 @@ function queuePoleCard(group) {
     const reportStatusLabel=['รอรับเรื่อง','กำลังซ่อม','ซ่อมเสร็จ','ยกเลิก'][report.status]||'ไม่ทราบสถานะ';
     const reportStatus=`<span class="report-status-dot ${['wait','doing','done','cancel'][report.status]||'wait'}" title="${reportStatusLabel}" aria-hidden="true"></span><span class="visually-hidden">สถานะ: ${reportStatusLabel}</span>`;
     return `<li class="queue-summary-row">
-      <div class="queue-summary-copy"><div class="queue-summary-title"><strong>${esc(report.symptom||'ไม่ระบุอาการ')}</strong>${reportStatus}</div><span class="muted">แจ้งเมื่อ ${date(report.at)}</span><span class="muted">ผู้รับผิดชอบ: ${esc(assignedTo)}</span><p class="record-photo-links"><span>${reporterContact(report)}</span> · ${repairPhoto('before',report.hasBefore?report.id:null)}${report.hasAfter?` · ${repairPhoto('after',report.id)}`:''}</p></div>
-      ${reportControl(report)}
+      <div class="queue-summary-copy"><div class="queue-summary-title"><strong>${esc(report.symptom||'ไม่ระบุอาการ')}</strong>${reportStatus}</div><span class="muted">แจ้งเมื่อ ${date(report.at)}</span><span class="muted">ผู้รับผิดชอบ: ${esc(assignedTo)}</span><p class="record-photo-links"><span>${reporterContact(report)}</span> · ${admin&&report.photoPrivacy?.hideBefore ? '<span class="muted">ซ่อนรูปก่อนซ่อมจากสาธารณะ</span>' : repairPhoto('before',report.hasBefore?report.id:null)}${admin&&report.photoPrivacy?.hideAfter ? ' · <span class="muted">ซ่อนรูปหลังซ่อมจากสาธารณะ</span>' : report.hasAfter?` · ${repairPhoto('after',report.id)}`:''}</p></div>
+      ${admin && report.photoPrivacy && (report.photoPrivacy.hasBefore||report.photoPrivacy.hasAfter) ? `<button type="button" class="button outline small" data-photo-privacy="${esc(report.id)}">จัดการการแสดงรูป</button>` : ''}${reportControl(report)}
     </li>`;
   }).join('');
 
@@ -639,6 +677,7 @@ function users() {
   document.querySelectorAll('[data-reject]').forEach(b => b.addEventListener('click', () => review(b.dataset.reject, 'rejected')));
   document.querySelectorAll('[data-edit-user]').forEach(b => b.addEventListener('click', () => editUser(d.users.find(u => u.id === b.dataset.editUser))));
   document.querySelectorAll('[data-reset]').forEach(b => b.addEventListener('click', () => resetUser(d.users.find(u => u.id === b.dataset.reset))));
+  document.querySelectorAll('[data-reset]').forEach(b=>{const u=d.users.find(item=>item.id===b.dataset.reset);if(!u?.mfa_enabled)return;const button=document.createElement('button');button.type='button';button.className='button ghost small';button.textContent='กู้ Authenticator';button.addEventListener('click',()=>resetAuthenticatorDialog(u));b.insertAdjacentElement('afterend',button);});
   document.querySelectorAll('[data-delete-user]').forEach(b => b.addEventListener('click', () => deleteUser(d.users.find(u => u.id === b.dataset.deleteUser))));
   $('#new-user').addEventListener('click', createUser);
   $('#user-filter').value = state.userQuery || '';
@@ -673,6 +712,10 @@ function showTemporaryPassword(target, username, password, title, inactive = fal
   target.innerHTML = `<h2 id="dialog-title">${title}: ${esc(username)}</h2><p class="danger-note">คัดลอกรหัสชั่วคราวก่อนปิดหน้านี้ ระบบจะไม่แสดงอีก${inactive ? ' บัญชีนี้ยังปิดใช้งานอยู่ ต้องเปิดใช้ในหน้าแก้ไขก่อนเข้าสู่ระบบ' : ''}</p><p class="track-link number" id="temporary-password">${esc(password)}</p><div class="dialog-actions"><button class="button outline" id="copy-password" type="button">คัดลอก</button><button class="button primary" data-close type="button">เสร็จแล้ว</button></div>`;
   target.querySelector('[data-close]').addEventListener('click', () => { target.close(); loadWorkspace(); });
   $('#copy-password').addEventListener('click', async () => { try { await navigator.clipboard.writeText(password); toast('คัดลอกรหัสแล้ว'); } catch { toast('คัดลอกไม่ได้ กรุณาเลือกข้อความด้านบน'); } });
+}
+function resetAuthenticatorDialog(u) {
+  const target=dialog(`<h2 id="dialog-title">กู้ Authenticator ของ ${esc(u.username)}</h2><p>ตรวจสอบตัวตนเจ้าของบัญชีผ่านช่องทางที่เชื่อถือได้ก่อนดำเนินการ บัญชีจะออกจากระบบทุกอุปกรณ์และต้องตั้งค่า Authenticator ใหม่</p><form><div class="field"><label for="mfa-reset-reason">เหตุผลและวิธีตรวจสอบตัวตน</label><textarea id="mfa-reset-reason" name="reason" maxlength="500" required></textarea></div><div class="field-error" data-error role="alert"></div><div class="dialog-actions"><button type="button" class="button outline" data-close>กลับ</button><button type="submit" class="button danger">ยืนยันการกู้สิทธิ์</button></div></form>`);
+  target.querySelector('form').addEventListener('submit',event=>submitStaffForm(event,form=>action(`/api/admin/users/${u.id}/reset-authenticator`,{reason:control(form,'reason').value},'กู้ Authenticator แล้ว'),formError));
 }
 function resetUser(u) {
   const target = dialog(`<h2 id="dialog-title">ตั้งรหัสใหม่ให้ ${esc(u.username)}</h2><p>ระบบจะสร้างรหัสชั่วคราว แสดงเพียงครั้งเดียว ส่งให้เจ้าของบัญชีผ่านช่องทางที่ตกลงกันไว้</p><div class="dialog-actions"><button class="button outline" data-close>กลับ</button><button class="button primary" id="confirm-reset">สร้างรหัสชั่วคราว</button></div>`);
