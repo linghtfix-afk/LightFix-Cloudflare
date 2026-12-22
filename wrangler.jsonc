@@ -4,7 +4,7 @@
   "account_id": "8bbad2f9db18733ddb9bde61cc208b38",
   "main": "./src/worker.js",
   "compatibility_date": "2026-10-30",
-  "workers_dev": true,
+  "workers_dev": true, "vars": { "MFA_ENFORCE": "true" },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
