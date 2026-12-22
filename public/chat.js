@@ -65,6 +65,11 @@ export function mountChat(root,{user,role,notifications=[],onClose}) {
     $('.chat-back').onclick=back;
     $('.chat-profile-shortcut').onclick=openProfile;
     const input=$('#chat-input');input.value=drafts.get(contact.id)||'';
+    input.addEventListener('keydown',event=>{
+      if(event.key!=='Enter'||event.shiftKey||event.isComposing||event.keyCode===229||!window.matchMedia('(min-width:900px)').matches)return;
+      event.preventDefault();
+      if(!event.repeat&&!$('.chat-send').disabled) $('.chat-compose').requestSubmit();
+    });
     input.oninput=()=>{drafts.set(contact.id,input.value);draftVersions.set(contact.id,version(contact.id)+1);resizeInput();};
     const resizeInput=()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,120)+'px';};resizeInput();
     $('.chat-compose').onsubmit=send;
