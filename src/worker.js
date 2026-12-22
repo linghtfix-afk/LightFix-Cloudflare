@@ -1,6 +1,7 @@
 import { chatRoute } from './chat.js';
 import { receiveLineWebhook, lineStatus, selectLineGroup, pushLineText, notifyLineNewReport } from './line.js';
 import { normalizePoleInput } from '../public/pole-numbers.js';
+import {mfaSetup,mfaEnable,mfaVerify} from './mfa.js';
 const COOKIE = 'lf_session';
 const DEVICE_COOKIE = 'lf_login_device';
 const LOGIN_FAILURE_LIMIT = 9;
@@ -55,8 +56,18 @@ const run = async (db, sql, ...args) => db.prepare(sql).bind(...args).run();
 
 async function body(request) {
   if (Number(request.headers.get('content-length') || 0) > 2_300_000) throw new HttpError(413, 'TOO_LARGE', 'ข้อมูลมีขนาดใหญ่เกินไป');
+  const reader = request.body?.getReader();
+  if (!reader) throw new HttpError(400, 'INVALID_JSON', 'ข้อมูลที่ส่งมาไม่ถูกต้อง');
+  const chunks = []; let size = 0;
+  for (;;) {
+    const {done,value} = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > 2_300_000) { await reader.cancel(); throw new HttpError(413, 'TOO_LARGE', 'ข้อมูลมีขนาดใหญ่เกินไป'); }
+    chunks.push(value);
+  }
   let data;
-  try { data = await request.json(); } catch { throw new HttpError(400, 'INVALID_JSON', 'ข้อมูลที่ส่งมาไม่ถูกต้อง'); }
+  try { data = JSON.parse(await new Response(new Blob(chunks)).text()); } catch { throw new HttpError(400, 'INVALID_JSON', 'ข้อมูลที่ส่งมาไม่ถูกต้อง'); }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'INVALID_JSON', 'ข้อมูลที่ส่งมาไม่ถูกต้อง');
   return data;
 }
@@ -76,18 +87,24 @@ function sessionCookie(token, maxAge) {
   return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
 }
 
-async function actor(request, env, admin = false, allowPasswordChange = false) {
+async function actor(request, env, admin = false, allowPasswordChange = false, allowMfa = false, allowMfaEnrollment = false) {
   const token = cookieValue(request, COOKIE);
   if (!/^[a-f0-9]{64}$/.test(token)) throw new HttpError(401, 'LOGIN_REQUIRED', 'กรุณาเข้าสู่ระบบ');
-  const user = await one(env.DB, `SELECT u.id,u.username,u.display_name,u.role,u.active,u.must_change_password,s.expires_at
+  const user = await one(env.DB, `SELECT u.id,u.username,u.display_name,u.role,u.active,u.must_change_password,s.expires_at,s.mfa_verified,
+    COALESCE((SELECT enabled FROM mfa_accounts WHERE user_id=u.id),0) AS mfa_enabled
     FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?`, await sha256(token));
   if (!user || !user.active || user.expires_at < now()) throw new HttpError(401, 'LOGIN_REQUIRED', 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+  if (user.mfa_enabled && !user.mfa_verified && !allowMfa) throw new HttpError(403,'MFA_REQUIRED','กรอกรหัสยืนยันจากแอป Authenticator');
+  if (env.MFA_ENFORCE === 'true' && !user.mfa_enabled && !allowMfaEnrollment && !user.must_change_password) throw new HttpError(403,'MFA_SETUP_REQUIRED','ตั้งค่า Authenticator ก่อนใช้งาน');
   if (user.must_change_password && !allowPasswordChange) throw new HttpError(403, 'PASSWORD_CHANGE_REQUIRED', 'กรุณาตั้งรหัสผ่านใหม่ก่อนใช้งาน');
   if (admin && user.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'ไม่มีสิทธิ์ผู้ดูแล');
   return user;
 }
 
-async function audit() {}
+async function audit(db, actorName, action, entityId, detail='') {
+  try { await run(db, 'INSERT INTO audit(id,at,actor,action,entity_id,detail) VALUES(?,?,?,?,?,?)', id(), now(), clean(actorName,80), clean(action,80), clean(entityId,100),clean(detail,500)); }
+  catch (error) { console.error('AUDIT_WRITE_FAILED', action, error?.message); }
+}
 
 async function discardUnreferencedPhotos(env, keys) {
   for (const key of keys) {
@@ -169,12 +186,13 @@ function publicReport(r) {
     id: r.id, pole: r.pole, symptom: r.symptom, status: r.status, at: r.created_at,
     startedAt: r.started_at || null, doneAt: r.status === 3 ? null : r.completed_at || null,
     note: r.status === 3 ? r.public_note || '' : r.job_note || r.public_note || '',
-    hasBefore: r.status !== 3 && !!r.before_photo_key, hasAfter: r.status !== 3 && !!r.after_photo_key,
+    hasBefore: r.status !== 3 && !!r.before_photo_key && !r.hide_before, hasAfter: r.status !== 3 && !!r.after_photo_key && !r.hide_after,
     cause: r.status === 3 ? '' : r.cause || '', causeDetail: r.status === 3 ? '' : r.cause_detail || ''
   };
 }
-const PUBLIC_REPORT_SQL = `SELECT r.*,j.started_at,j.completed_at,j.after_photo_key,j.public_note AS job_note,j.cause,j.cause_detail
-  FROM reports r LEFT JOIN jobs j ON j.id=r.job_id`;
+const PUBLIC_REPORT_SQL = `SELECT r.*,j.started_at,j.completed_at,j.after_photo_key,j.public_note AS job_note,j.cause,j.cause_detail,
+  COALESCE(pp.hide_before,0) AS hide_before,COALESCE(pp.hide_after,0) AS hide_after
+  FROM reports r LEFT JOIN jobs j ON j.id=r.job_id LEFT JOIN photo_privacy pp ON pp.report_id=r.id`;
 
 async function health(env) {
   await one(env.DB, 'SELECT 1 AS ready');
@@ -279,13 +297,28 @@ async function detail(env, reportId) {
 async function media(env, reportId, kind) {
   if (!['before', 'after'].includes(kind)) throw new HttpError(404, 'NOT_FOUND', 'ไม่พบรูป');
   const row = await one(env.DB, `${PUBLIC_REPORT_SQL} WHERE r.id=? AND r.status<>3`, reportId);
+  if ((kind === 'before' && row?.hide_before) || (kind === 'after' && row?.hide_after)) throw new HttpError(404, 'NOT_FOUND', 'ไม่พบรูป');
   const key = kind === 'before' ? row?.before_photo_key : row?.after_photo_key;
   if (!key) throw new HttpError(404, 'NOT_FOUND', 'ยังไม่มีรูป');
   const object = await env.PHOTOS.get(key);
   if (!object) throw new HttpError(404, 'NOT_FOUND', 'ไม่พบรูป');
   return new Response(object.body, {
-    headers: { 'content-type': object.httpMetadata?.contentType || 'image/jpeg', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff' }
+    headers: { 'content-type': object.httpMetadata?.contentType || 'image/jpeg', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
   });
+}
+
+async function setPhotoPrivacy(request, env, reportId, data) {
+  const user = await actor(request, env, true);
+  if (typeof data.hideBefore !== 'boolean' || typeof data.hideAfter !== 'boolean') throw new HttpError(400, 'INVALID_SELECTION', 'เลือกการแสดงรูปก่อนและหลังซ่อม');
+  const reason = clean(data.reason, 500);
+  if (!reason) throw new HttpError(400, 'NOTE_REQUIRED', 'กรอกเหตุผล');
+  if (!await one(env.DB, 'SELECT id FROM reports WHERE id=?', reportId)) throw new HttpError(404, 'NOT_FOUND', 'ไม่พบเรื่องแจ้ง');
+  await run(env.DB, `INSERT INTO photo_privacy(report_id,hide_before,hide_after,reason,updated_at,updated_by) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(report_id) DO UPDATE SET hide_before=excluded.hide_before,hide_after=excluded.hide_after,
+    reason=excluded.reason,updated_at=excluded.updated_at,updated_by=excluded.updated_by`,
+    reportId,Number(data.hideBefore),Number(data.hideAfter),reason,now(),user.username);
+  await audit(env.DB,user.username,'photo_privacy',reportId);
+  return {hideBefore:data.hideBefore,hideAfter:data.hideAfter};
 }
 
 function loginDevice(request) {
@@ -331,12 +364,21 @@ async function login(request, env, data, expectedRole) {
   const password = String(data.password || '');
   const role = clean(data.role, 20);
   if (!/^[a-z0-9._-]{3,40}$/.test(username) || role !== expectedRole || !password) return rejectLogin(env, key);
+  const accountKey = await sha256(JSON.stringify([clean(env.RATE_SALT, 150), 'login-account', username]));
+  const accountLimit = await one(env.DB, 'SELECT hits,resets_at FROM rate_limits WHERE key=? AND resets_at>?', accountKey, now());
+  if (accountLimit?.hits >= 15) throw new HttpError(429, 'SLOW_DOWN', 'ลองเข้าสู่ระบบอีกครั้งในภายหลัง');
   const user = await one(env.DB, 'SELECT * FROM users WHERE username=? AND role=?', username, role);
   const dummySalt = bytesToBase64(crypto.getRandomValues(new Uint8Array(16)));
   const usable = !!user?.active && Number.isInteger(user.iterations) && user.iterations > 0 && user.iterations <= PASSWORD_ITERATIONS;
   const actualHash = await passwordHash(password, usable ? user.salt : dummySalt, usable ? user.iterations : PASSWORD_ITERATIONS);
   const valid = usable && equalHex(actualHash, user.password_hash);
-  if (!valid) return rejectLogin(env, key);
+  if (!valid) {
+    const time = now();
+    await run(env.DB, `INSERT INTO rate_limits(key,hits,resets_at) VALUES(?,1,?)
+      ON CONFLICT(key) DO UPDATE SET hits=CASE WHEN resets_at<=? THEN 1 ELSE hits+1 END,
+      resets_at=CASE WHEN resets_at<=? THEN excluded.resets_at ELSE resets_at END`, accountKey,time+900_000,time,time);
+    return rejectLogin(env, key);
+  }
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
   const session = await run(env.DB, `INSERT INTO sessions(token_hash,user_id,expires_at,created_at)
     SELECT ?,id,?,? FROM users WHERE id=? AND active=1 AND role=? AND password_hash=? AND salt=?
@@ -348,7 +390,17 @@ async function login(request, env, data, expectedRole) {
   }
   await run(env.DB, 'DELETE FROM rate_limits WHERE key=? AND (hits<? OR resets_at<=?)', key, LOGIN_FAILURE_LIMIT, now());
   await audit(env.DB, username, 'login', user.id);
-  return ok({ user: { id: user.id, username, name: user.display_name, role, mustChangePassword: !!user.must_change_password } }, 200, { 'set-cookie': sessionCookie(token, SESSION_MS / 1000) });
+  const mfa = await one(env.DB,'SELECT enabled FROM mfa_accounts WHERE user_id=?',user.id);
+  return ok({ user: { id: user.id, username, name: user.display_name, role, mustChangePassword: !!user.must_change_password, mfaRequired:!!mfa?.enabled, mfaSetupRequired:env.MFA_ENFORCE==='true'&&!mfa?.enabled } }, 200, { 'set-cookie': sessionCookie(token, SESSION_MS / 1000) });
+}
+
+async function mfaLimit(env,user) {
+  const key=await sha256(JSON.stringify([clean(env.RATE_SALT,150),'mfa-attempt',user.id]));
+  const time=now();
+  const row=await one(env.DB,`INSERT INTO rate_limits(key,hits,resets_at) VALUES(?,1,?)
+    ON CONFLICT(key) DO UPDATE SET hits=CASE WHEN resets_at<=? THEN 1 ELSE hits+1 END,
+    resets_at=CASE WHEN resets_at<=? THEN excluded.resets_at ELSE resets_at END RETURNING hits`,key,time+900000,time,time);
+  if(row.hits>10)throw new HttpError(429,'SLOW_DOWN','ลองยืนยันอีกครั้งในภายหลัง');
 }
 
 async function changePassword(request, env, data, expectedRole) {
@@ -395,13 +447,14 @@ async function workspace(request, env, expectedRole) {
   const notifications = await all(env.DB, `SELECT id,title,body,report_ids,created_at,read_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100`, user.id);
   const chatUnread = await one(env.DB, 'SELECT COUNT(*) AS count FROM chat_messages WHERE recipient_id=? AND read_at IS NULL', user.id);
   const result = {
-    user: { id: user.id, username: user.username, name: user.display_name, role: user.role },
-    reports: reports.map(r => ({ ...publicReport(r), contactType: r.contact_type, contactValue: r.contact_value, reporterName: r.reporter_name,
+    user: { id: user.id, username: user.username, name: user.display_name, role: user.role, mfaEnabled:!!user.mfa_enabled },
+    reports: reports.map(r => ({ ...publicReport(r), ...(admin ? {photoPrivacy:{hideBefore:!!r.hide_before,hideAfter:!!r.hide_after,hasBefore:!!r.before_photo_key,hasAfter:!!r.after_photo_key}} : {}), contactType: r.contact_type, contactValue: r.contact_value, reporterName: r.reporter_name,
       jobId: r.job_id, assignedId: r.assigned_user_id, instructions: r.instructions, dueAt: r.due_at })),
     jobs, poles, notifications, causes: CAUSES, chat_unread: chatUnread.count
   };
   if (admin) {
     result.users = await all(env.DB, `SELECT u.id,u.username,u.display_name,u.role,u.active,u.created_at,
+      COALESCE((SELECT enabled FROM mfa_accounts WHERE user_id=u.id),0) AS mfa_enabled,
       (SELECT COUNT(*) FROM reports r WHERE r.assigned_user_id=u.id) AS report_count,
       (SELECT COUNT(*) FROM jobs j WHERE j.technician_id=u.id OR j.assigned_user_id=u.id) AS job_count
       FROM users u ORDER BY u.created_at DESC LIMIT 500`);
@@ -741,6 +794,23 @@ async function resetPassword(request, env, userId) {
   return { temporaryPassword };
 }
 
+async function resetAuthenticator(request,env,userId,data) {
+  const admin=await actor(request,env,true);
+  if(!admin.mfa_enabled||!admin.mfa_verified)throw new HttpError(403,'MFA_REQUIRED','ผู้ดูแลต้องยืนยัน Authenticator ก่อน');
+  if(userId===admin.id)throw new HttpError(400,'SELF_RESET','ติดต่อผู้ดูแลอีกคนเพื่อกู้การเข้าถึง');
+  const reason=clean(data.reason,500);
+  if(!reason)throw new HttpError(400,'NOTE_REQUIRED','ระบุเหตุผลหลังตรวจสอบตัวตนเจ้าของบัญชี');
+  const target=await one(env.DB,'SELECT id FROM users WHERE id=?',userId);
+  if(!target)throw new HttpError(404,'NOT_FOUND','ไม่พบบัญชีนี้');
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM mfa_recovery_codes WHERE user_id=?').bind(userId),
+    env.DB.prepare('DELETE FROM mfa_accounts WHERE user_id=?').bind(userId),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(userId)
+  ]);
+  await audit(env.DB,admin.username,'reset_authenticator',userId,reason);
+  return true;
+}
+
 async function notify(request, env, data) {
   const admin = await actor(request, env, true);
   const technician = await one(env.DB, `SELECT id FROM users WHERE id=? AND role='technician' AND active=1`, clean(data.technicianId, 32));
@@ -845,10 +915,22 @@ export default {
         await throttle(request, env, 'register', 3, 3600_000);
         return ok(await register(env, await body(request), url.pathname.startsWith('/api/admin/') ? 'admin' : 'technician'), 201);
       }
+      if (request.method === 'POST' && /^\/api\/(admin\/)?auth\/mfa\/(setup|enable|verify)$/.test(url.pathname)) {
+        const verifying=url.pathname.endsWith('/verify');
+        const user=await actor(request,env,false,verifying,verifying,true);
+        const expected=url.pathname.startsWith('/api/admin/')?'admin':'technician';
+        if(user.role!==expected)throw new HttpError(403,'FORBIDDEN','ไม่มีสิทธิ์ใช้ทางเข้านี้');
+        await mfaLimit(env,user);
+        const data=await body(request),sessionHash=await sha256(cookieValue(request,COOKIE));
+        const helpers={one,run,passwordHash,equalHex};
+        if(url.pathname.endsWith('/setup'))return ok(await mfaSetup(env,user,String(data.password||''),helpers));
+        if(url.pathname.endsWith('/enable')){const result=await mfaEnable(env,user,clean(data.token,32),sessionHash,helpers);await audit(env.DB,user.username,'enable_authenticator',user.id);return ok(result);}
+        const result=await mfaVerify(env,user,clean(data.token,32).toLowerCase(),sessionHash,helpers);await audit(env.DB,user.username,'verify_authenticator',user.id);return ok(result);
+      }
       if (request.method === 'GET' && (url.pathname === '/api/auth/me' || url.pathname === '/api/admin/auth/me')) {
         let u;
         try {
-          u = await actor(request, env, false, true);
+          u = await actor(request, env, false, true, true, true);
         } catch (error) {
           if (error.code !== 'LOGIN_REQUIRED') throw error;
           if (loginDevice(request)) {
@@ -860,7 +942,7 @@ export default {
           return response;
         }
         if (u.role !== (url.pathname.startsWith('/api/admin/') ? 'admin' : 'technician')) throw new HttpError(403, 'FORBIDDEN', 'ไม่มีสิทธิ์ใช้ทางเข้านี้');
-        return ok({ id: u.id, username: u.username, name: u.display_name, role: u.role, mustChangePassword: !!u.must_change_password });
+        return ok({ id: u.id, username: u.username, name: u.display_name, role: u.role, mustChangePassword: !!u.must_change_password, mfaRequired:!!u.mfa_enabled&&!u.mfa_verified, mfaEnabled:!!u.mfa_enabled, mfaSetupRequired:env.MFA_ENFORCE==='true'&&!u.mfa_enabled });
       }
       if (request.method === 'GET' && /^\/api\/staff\/poles\/T\d{4}$/.test(url.pathname)) return ok(await staffPoleDetail(request, env, url.pathname.split('/')[4], url.searchParams.get('page')));
       if (request.method === 'GET' && url.pathname === '/api/workspace') return ok(await workspace(request, env, 'technician'));
@@ -894,8 +976,10 @@ export default {
       if (request.method === 'POST' && url.pathname === '/api/admin/users') return ok(await createUser(request, env, await body(request)), 201);
       if (request.method === 'DELETE' && /^\/api\/admin\/users\/[a-f0-9]{32}$/.test(url.pathname)) return ok(await deleteUser(request, env, url.pathname.split('/')[4], await body(request)));
       if (request.method === 'POST' && /^\/api\/admin\/users\/[a-f0-9]{32}\/reset-password$/.test(url.pathname)) return ok(await resetPassword(request, env, url.pathname.split('/')[4]));
+      if (request.method === 'POST' && /^\/api\/admin\/users\/[a-f0-9]{32}\/reset-authenticator$/.test(url.pathname)) return ok(await resetAuthenticator(request, env, url.pathname.split('/')[4], await body(request)));
       if (request.method === 'POST' && url.pathname === '/api/admin/notifications') return ok(await notify(request, env, await body(request)));
       if (request.method === 'POST' && url.pathname === '/api/admin/cancel') return ok(await cancelReports(request, env, await body(request)));
+      if (request.method === 'POST' && /^\/api\/admin\/reports\/[a-f0-9]{32}\/photo-privacy$/.test(url.pathname)) return ok(await setPhotoPrivacy(request, env, url.pathname.split('/')[4], await body(request)));
       if (request.method === 'POST' && /^\/api\/admin\/history\/[a-f0-9]{32}$/.test(url.pathname)) return ok(await editHistory(request, env, url.pathname.split('/')[4], await body(request)));
       throw new HttpError(404, 'NOT_FOUND', 'ไม่พบหน้าที่ต้องการ');
     } catch (e) {
