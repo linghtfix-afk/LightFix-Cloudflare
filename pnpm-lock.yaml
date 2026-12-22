@@ -7,6 +7,10 @@ settings:
 importers:
 
   .:
+    dependencies:
+      otplib:
+        specifier: 13.0.0
+        version: 13.0.0
     devDependencies:
       wrangler:
         specifier: ^4.45.0
@@ -392,6 +396,28 @@ packages:
   '@jridgewell/trace-mapping@0.3.9':
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
 
+  '@noble/hashes@1.8.2':
+    resolution: {integrity: sha512-VikVyIydzTgljeRv24Tm3dC6OlUzV9maz6WNtXgNsXXqSWsLggZ5SiVRjnIOuPIscCxpV/8PszvRW2mpsVgKBA==}
+    engines: {node: ^14.21.3 || >=16}
+
+  '@otplib/core@13.0.0':
+    resolution: {integrity: sha512-1Tak0FJNWKA1LAfXXzZDhhWIjfKJM4fwbtTjEyAlW7/h1yere3WdrrhdUJftcAc6PjcA4XjeRIBvFrLI8ZVZdg==}
+
+  '@otplib/hotp@13.0.0':
+    resolution: {integrity: sha512-ldZIOcdNWV0aAyDu55OlPuVKoDnmd2RLKsvLjoWF9hA74v5W0QCfY6R2bdJK42NgY7phc32n93PBhAguYwrGbw==}
+
+  '@otplib/plugin-base32-scure@13.0.0':
+    resolution: {integrity: sha512-IUqy+ftsZuwys9pPfodnkYslGX9iiKLX7MPQf16t3c8GXhd4qWtlBeeF6bfNRCn21GR7PxMTh0I7A/fZrihdJA==}
+
+  '@otplib/plugin-crypto-noble@13.0.0':
+    resolution: {integrity: sha512-G0OCNdhtQ+e4EwR/TViU7twm33JmmfLpBRu7mtWP+CZeozbG14ulFfTmWM///zNMVCpz8HqnYIIDxrEMeX987Q==}
+
+  '@otplib/totp@13.0.0':
+    resolution: {integrity: sha512-cCR3dNo+fvYWXs0fqjXcmzlhmzvBEXK46Ond09JIoG8utMxGgh2UJTnzfQx1lLhYNZPEhRpBvS1KFnZS46JPvQ==}
+
+  '@otplib/uri@13.0.0':
+    resolution: {integrity: sha512-/0jDNQ6iXYjfMsb1ehiNXZxYqe6B3Rpv/WyvVlEN02cbSLHpuVrHT2m5iICf6k94xJCqLnLcfqNd6EMl7mA4IA==}
+
   '@poppinss/colors@4.1.6':
     resolution: {integrity: sha512-H9xkIdFswbS8n1d6vmRd8+c10t2Qe+rZITbbDHHkQixH5+2x1FDGmi/0K+WgWiqQFKPSlIYB7jlH6Kpfn6Fleg==}
 
@@ -400,6 +426,9 @@ packages:
 
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
+
+  '@scure/base@1.2.6':
+    resolution: {integrity: sha512-g/nm5FgUa//MCj1gV09zTJTaM6KBAHqLN907YVQqf7zC49+DcO4B1so4ZX07Ef10Twr6nuqYEH9GEggFXA4Fmg==}
 
   '@sindresorhus/is@7.2.0':
     resolution: {integrity: sha512-P1Cz1dWaFfR4IR+U13mqqiGsLFf1KbayybWwdd2vfctdV6hDpUkgCY0nKOLLTMSoRd/jJNjtbqzf13K8DCCXQw==}
@@ -439,6 +468,9 @@ packages:
   miniflare@5.20261023.3-beta:
     resolution: {integrity: sha512-thdXzlktu5GE1o/BlmMAPeJ0Cu6Tu5LpMbRlyfRrpVvMRrhd6p52TMqcITCZZLVzt1UO92VGBkLDhLOpryUAyQ==}
     engines: {node: '>=22.0.0'}
+
+  otplib@13.0.0:
+    resolution: {integrity: sha512-C4RC+Lx+dI+vvOA4Z4cZrvV7WSQH919YMROdq65oMdl7bbnT/j4BcuMM1mkAnuScTlHrQ3b66opNBoMXkQEKDQ==}
 
   path-to-regexp@6.3.0:
     resolution: {integrity: sha512-Yhpw4T9C6hPpgPeA28us07OJeqZ5EzQTkbfwuhsUg0c237RomFoETJgmp2sa3F/41gfLE6G5cqcYwznmeEeOlQ==}
@@ -734,6 +766,35 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
+  '@noble/hashes@1.8.2': {}
+
+  '@otplib/core@13.0.0': {}
+
+  '@otplib/hotp@13.0.0':
+    dependencies:
+      '@otplib/core': 13.0.0
+      '@otplib/uri': 13.0.0
+
+  '@otplib/plugin-base32-scure@13.0.0':
+    dependencies:
+      '@otplib/core': 13.0.0
+      '@scure/base': 1.2.6
+
+  '@otplib/plugin-crypto-noble@13.0.0':
+    dependencies:
+      '@noble/hashes': 1.8.2
+      '@otplib/core': 13.0.0
+
+  '@otplib/totp@13.0.0':
+    dependencies:
+      '@otplib/core': 13.0.0
+      '@otplib/hotp': 13.0.0
+      '@otplib/uri': 13.0.0
+
+  '@otplib/uri@13.0.0':
+    dependencies:
+      '@otplib/core': 13.0.0
+
   '@poppinss/colors@4.1.6':
     dependencies:
       kleur: 4.1.5
@@ -745,6 +806,8 @@ snapshots:
       supports-color: 10.2.2
 
   '@poppinss/exception@1.2.3': {}
+
+  '@scure/base@1.2.6': {}
 
   '@sindresorhus/is@7.2.0': {}
 
@@ -804,6 +867,15 @@ snapshots:
       - '@types/node'
       - bufferutil
       - utf-8-validate
+
+  otplib@13.0.0:
+    dependencies:
+      '@otplib/core': 13.0.0
+      '@otplib/hotp': 13.0.0
+      '@otplib/plugin-base32-scure': 13.0.0
+      '@otplib/plugin-crypto-noble': 13.0.0
+      '@otplib/totp': 13.0.0
+      '@otplib/uri': 13.0.0
 
   path-to-regexp@6.3.0: {}
 

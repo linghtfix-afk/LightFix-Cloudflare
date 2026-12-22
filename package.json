@@ -11,5 +11,8 @@
   },
   "devDependencies": {
     "wrangler": "^4.45.0"
+  },
+  "dependencies": {
+    "otplib": "13.0.0"
   }
 }
