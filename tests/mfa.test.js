@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {generate} from 'otplib';
+import jsQR from 'jsqr';
+import {GifReader} from 'omggif';
 import worker,{internals} from '../src/worker.js';
 import {fixture} from './helpers/chat-fixture.js';
 
@@ -11,6 +13,11 @@ test('authenticator enrollment, pending sessions, recovery code and enforcement'
  async function call(path,data,cookie=`lf_session=${token}`){const res=await worker.fetch(new Request('https://lightfix.example'+path,{method:data?'POST':'GET',headers:{cookie},...(data?{body:JSON.stringify(data)}:{})}),env);return {status:res.status,body:await res.json(),cookie:res.headers.get('set-cookie')?.split(';')[0]};}
  assert.equal((await call('/api/admin/workspace')).status,403);
  const setup=await call('/api/admin/auth/mfa/setup',{password:'example-password-123'});assert.equal(setup.status,200);
+ assert.match(setup.body.data.qrData,/^data:image\/gif;base64,/);
+ const image=new GifReader(Buffer.from(setup.body.data.qrData.split(',')[1],'base64'));
+ const pixels=new Uint8ClampedArray(image.width*image.height*4);image.decodeAndBlitFrameRGBA(0,pixels);
+ const scanned=jsQR(pixels,image.width,image.height);assert.ok(scanned,'Authenticator QR should be readable');
+ const otpUri=new URL(scanned.data);assert.equal(otpUri.protocol,'otpauth:');assert.equal(otpUri.searchParams.get('secret'),setup.body.data.secret);assert.equal(otpUri.searchParams.get('issuer'),'LightFix');
  const code=await generate({secret:setup.body.data.secret});
  const enabled=await call('/api/admin/auth/mfa/enable',{token:code});assert.equal(enabled.status,200);assert.equal(enabled.body.data.recoveryCodes.length,8);
  assert.equal((await call('/api/admin/workspace')).status,200);
