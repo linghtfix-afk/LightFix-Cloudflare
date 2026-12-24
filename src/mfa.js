@@ -1,4 +1,5 @@
 import {generateSecret,verify,generateURI} from 'otplib';
+import qrcode from 'qrcode-generator';
 const enc=new TextEncoder(), dec=new TextDecoder();
 const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 const b64=bytes=>btoa(String.fromCharCode(...bytes));
@@ -20,7 +21,9 @@ export async function mfaSetup(env,user,password,helpers){
   const secret=generateSecret(),cipher=await seal(env,secret);
   await helpers.run(env.DB,`INSERT INTO mfa_accounts(user_id,secret_cipher,enabled,pending_expires_at) VALUES(?,?,0,?)
     ON CONFLICT(user_id) DO UPDATE SET secret_cipher=excluded.secret_cipher,pending_expires_at=excluded.pending_expires_at WHERE enabled=0`,user.id,cipher,Date.now()+600000);
-  return {secret,uri:generateURI({issuer:'LightFix',label:user.username,secret})};
+  const uri=generateURI({issuer:'LightFix',label:user.username,secret});
+  const qr=qrcode(0,'M');qr.addData(uri);qr.make();
+  return {secret,qrData:qr.createDataURL(6,24)};
 }
 export async function mfaEnable(env,user,token,sessionHash,helpers){
   const row=await helpers.one(env.DB,'SELECT * FROM mfa_accounts WHERE user_id=?',user.id);
