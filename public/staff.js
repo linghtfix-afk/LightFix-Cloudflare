@@ -99,7 +99,9 @@ function mfaSetupDialog() {
     target.querySelector('[data-cancel]').addEventListener('click',()=>target.close());
     target.querySelector('form').addEventListener('submit',event=>submitStaffForm(event,async form=>{
       const result=await post(`${base()}/auth/mfa/enable`,{token:control(form,'token').value.trim()});
-      target.innerHTML=`<h2 id="dialog-title">บันทึกรหัสสำรอง</h2><p>ใช้รหัสเหล่านี้เข้าสู่ระบบหากเข้าแอปไม่ได้ แต่ละรหัสใช้ได้ครั้งเดียว และหน้านี้จะแสดงเพียงครั้งเดียว</p><pre class="mfa-recovery-codes">${result.recoveryCodes.map(esc).join('\n')}</pre><p class="muted">เก็บรหัสไว้ในที่ปลอดภัยและอย่าส่งให้ผู้อื่น</p><button type="button" class="button primary" id="mfa-finished">บันทึกรหัสแล้ว ไปหน้างาน</button>`;
+      target.innerHTML=`<div class="mfa-backup-view"><h2 id="dialog-title">บันทึกรหัสสำรอง</h2><p class="mfa-backup-intro">เก็บรหัสเหล่านี้ไว้ใช้เข้าสู่ระบบหากเปิดแอป Authenticator ไม่ได้</p><div class="mfa-backup-notice"><strong>หน้านี้แสดงรหัสเพียงครั้งเดียว</strong><span>แต่ละรหัสใช้ได้ครั้งเดียว เก็บไว้ในที่ปลอดภัยและอย่าส่งให้ผู้อื่น</span></div><h3>รหัสสำรอง ${result.recoveryCodes.length} รหัส</h3><ul class="mfa-backup-list">${result.recoveryCodes.map(code=>`<li><code>${esc(code)}</code></li>`).join('')}</ul><button type="button" class="button outline" id="mfa-copy-codes">คัดลอกรหัสทั้งหมด</button><p class="mfa-copy-status" role="status" aria-live="polite"></p><button type="button" class="button primary mfa-backup-finish" id="mfa-finished">บันทึกรหัสแล้ว ไปหน้างาน</button></div>`;
+      target.scrollTop=0;
+      target.querySelector('#mfa-copy-codes').addEventListener('click',async()=>{const status=target.querySelector('.mfa-copy-status');try{await navigator.clipboard.writeText(result.recoveryCodes.join('\n'));status.textContent='คัดลอกแล้ว นำไปเก็บไว้ในที่ปลอดภัย';}catch{status.textContent='คัดลอกไม่ได้ กรุณาเลือกรหัสแล้วคัดลอกด้วยตนเอง';}});
       target.querySelector('#mfa-finished').addEventListener('click',()=>{target.close();loadWorkspace();});
     },formError));
   },formError));
@@ -392,7 +394,7 @@ function queuePoleCard(group) {
   }).join('');
 
   const actions=[];
-  if(admin&&(group.open.length||job)) actions.push(cancelWorkButton(group.pole));
+  if(admin&&(group.open.length||job)) { const cancelButton=cancelWorkButton(group.pole); if(cancelButton) actions.push(cancelButton); }
   if(!admin&&job) {
     if(count>1) actions.push(`<button class="button primary" data-finish="${esc(job.id)}">ซ่อมเสร็จทั้ง ${count} เรื่อง</button>`);
     actions.push(`<button class="button outline" data-note="${esc(job.id)}">บันทึกความคืบหน้า</button>`);

@@ -23,7 +23,10 @@ const beforePhoto = report => report.hasBefore
   ? `<a class="overview-photo-link" href="/media/${encodeURIComponent(report.id)}/before" aria-label="ดูรูปก่อนซ่อมของเรื่อง ${esc(report.symptom || 'ไม่ระบุอาการ')}">${photoIcon} ดูรูปก่อนซ่อม</a>`
   : `<span class="overview-photo-missing">${photoIcon} ไม่มีรูปก่อนซ่อม</span>`;
 
+// Turn this back on when cancellation controls should be available to staff again.
+const SHOW_CANCEL_CONTROLS = false;
 export function cancelWorkButton(pole, report) {
+  if (!SHOW_CANCEL_CONTROLS) return '';
   const title = report ? 'ยกเลิกเรื่องนี้' : 'ยกเลิกทุกเรื่องที่ยังเปิดของเสานี้';
   const label = report ? `${title}: ${report.symptom} แจ้งเมื่อ ${date(report.at)}` : `${title} ${pole}`;
   return `<button type="button" class="button danger queue-cancel-report" data-cancel-pole="${esc(pole)}"${report ? ` data-cancel-report="${esc(report.id)}"` : ''} aria-label="${esc(label)}" title="${title}">${uiIcon('trash',20)}</button>`;
