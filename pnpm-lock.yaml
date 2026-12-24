@@ -11,7 +11,16 @@ importers:
       otplib:
         specifier: 13.0.0
         version: 13.0.0
+      qrcode-generator:
+        specifier: 2.0.4
+        version: 2.0.4
     devDependencies:
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
+      omggif:
+        specifier: 1.0.10
+        version: 1.0.10
       wrangler:
         specifier: ^4.45.0
         version: 4.156.0
@@ -461,6 +470,9 @@ packages:
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
 
+  jsqr@1.4.0:
+    resolution: {integrity: sha512-dxLob7q65Xg2DvstYkRpkYtmKm2sPJ9oFhrhmudT1dZvNFFTlroai3AWSpLey/w5vMcLBXRgOJsbXpdN9HzU/A==}
+
   kleur@4.1.5:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
     engines: {node: '>=6'}
@@ -468,6 +480,9 @@ packages:
   miniflare@5.20261023.3-beta:
     resolution: {integrity: sha512-thdXzlktu5GE1o/BlmMAPeJ0Cu6Tu5LpMbRlyfRrpVvMRrhd6p52TMqcITCZZLVzt1UO92VGBkLDhLOpryUAyQ==}
     engines: {node: '>=22.0.0'}
+
+  omggif@1.0.10:
+    resolution: {integrity: sha512-LMJTtvgc/nugXj0Vcrrs68Mn2D1r0zf630VNtqtpI1FEO7e+O9FP4gqs9AcnBaSEeoHIPm28u6qgPR0oyEpGSw==}
 
   otplib@13.0.0:
     resolution: {integrity: sha512-C4RC+Lx+dI+vvOA4Z4cZrvV7WSQH919YMROdq65oMdl7bbnT/j4BcuMM1mkAnuScTlHrQ3b66opNBoMXkQEKDQ==}
@@ -477,6 +492,9 @@ packages:
 
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
+
+  qrcode-generator@2.0.4:
+    resolution: {integrity: sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==}
 
   semver@7.8.5:
     resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
@@ -853,6 +871,8 @@ snapshots:
   fsevents@2.3.3:
     optional: true
 
+  jsqr@1.4.0: {}
+
   kleur@4.1.5: {}
 
   miniflare@5.20261023.3-beta:
@@ -868,6 +888,8 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
+  omggif@1.0.10: {}
+
   otplib@13.0.0:
     dependencies:
       '@otplib/core': 13.0.0
@@ -880,6 +902,8 @@ snapshots:
   path-to-regexp@6.3.0: {}
 
   pathe@2.0.3: {}
+
+  qrcode-generator@2.0.4: {}
 
   semver@7.8.5: {}
 

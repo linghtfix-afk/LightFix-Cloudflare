@@ -10,9 +10,12 @@
     "check": "node scripts/check.mjs && node --test tests/*.test.js"
   },
   "devDependencies": {
+    "jsqr": "1.4.0",
+    "omggif": "1.0.10",
     "wrangler": "^4.45.0"
   },
   "dependencies": {
-    "otplib": "13.0.0"
+    "otplib": "13.0.0",
+    "qrcode-generator": "2.0.4"
   }
 }
