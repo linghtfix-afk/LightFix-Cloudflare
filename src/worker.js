@@ -2,6 +2,7 @@ import { chatRoute } from './chat.js';
 import { receiveLineWebhook, lineStatus, selectLineGroup, pushLineText, notifyLineNewReport } from './line.js';
 import { normalizePoleInput } from '../public/pole-numbers.js';
 import {mfaSetup,mfaEnable,mfaVerify} from './mfa.js';
+import { sendLoginCode } from './gmail-mailer.js';
 const COOKIE = 'lf_session';
 const DEVICE_COOKIE = 'lf_login_device';
 const LOGIN_FAILURE_LIMIT = 9;
@@ -87,6 +88,13 @@ function sessionCookie(token, maxAge) {
   return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
 }
 
+const b64url=value=>btoa(String.fromCharCode(...new TextEncoder().encode(value))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+const b64urlBytes=bytes=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+const fromB64url=value=>Uint8Array.from(atob(value.replaceAll('-','+').replaceAll('_','/').padEnd(Math.ceil(value.length/4)*4,'=')),c=>c.charCodeAt(0));
+async function gmailTokenKey(env){if(!env.GMAIL_TOKEN_KEY)throw new HttpError(503,'GMAIL_NOT_CONFIGURED','ยังไม่ได้ตั้งค่าคีย์เข้ารหัส Gmail');const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(env.GMAIL_TOKEN_KEY));return crypto.subtle.importKey('raw',digest,'AES-GCM',false,['encrypt','decrypt']);}
+async function readGmailRefreshToken(env){const row=await one(env.DB,'SELECT ciphertext,iv FROM gmail_oauth_tokens WHERE id=1');if(!row)return '';try{return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64url(row.iv)},await gmailTokenKey(env),fromB64url(row.ciphertext)));}catch{throw new HttpError(503,'GMAIL_TOKEN_INVALID','อ่านค่าการเชื่อม Gmail ไม่ได้ กรุณาเชื่อมบัญชีใหม่');}}
+async function saveGmailRefreshToken(env,token,username){const iv=crypto.getRandomValues(new Uint8Array(12)),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},await gmailTokenKey(env),new TextEncoder().encode(token));await run(env.DB,'INSERT INTO gmail_oauth_tokens(id,ciphertext,iv,connected_by,connected_at) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ciphertext=excluded.ciphertext,iv=excluded.iv,connected_by=excluded.connected_by,connected_at=excluded.connected_at',b64urlBytes(cipher),b64urlBytes(iv),username,now());}
+
 async function actor(request, env, admin = false, allowPasswordChange = false, allowMfa = false, allowMfaEnrollment = false) {
   const token = cookieValue(request, COOKIE);
   if (!/^[a-f0-9]{64}$/.test(token)) throw new HttpError(401, 'LOGIN_REQUIRED', 'กรุณาเข้าสู่ระบบ');
@@ -95,7 +103,7 @@ async function actor(request, env, admin = false, allowPasswordChange = false, a
     FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?`, await sha256(token));
   if (!user || !user.active || user.expires_at < now()) throw new HttpError(401, 'LOGIN_REQUIRED', 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
   if (user.mfa_enabled && !user.mfa_verified && !allowMfa) throw new HttpError(403,'MFA_REQUIRED','กรอกรหัสยืนยันจากแอป Authenticator');
-  if (env.MFA_ENFORCE === 'true' && !user.mfa_enabled && !allowMfaEnrollment && !user.must_change_password) throw new HttpError(403,'MFA_SETUP_REQUIRED','ตั้งค่า Authenticator ก่อนใช้งาน');
+  if (env.MFA_ENFORCE === 'true' && !user.mfa_enabled && !user.mfa_verified && !allowMfaEnrollment && !user.must_change_password) throw new HttpError(403,'MFA_SETUP_REQUIRED','ตั้งค่า Authenticator ก่อนใช้งาน');
   if (user.must_change_password && !allowPasswordChange) throw new HttpError(403, 'PASSWORD_CHANGE_REQUIRED', 'กรุณาตั้งรหัสผ่านใหม่ก่อนใช้งาน');
   if (admin && user.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'ไม่มีสิทธิ์ผู้ดูแล');
   return user;
@@ -394,6 +402,73 @@ async function login(request, env, data, expectedRole) {
   return ok({ user: { id: user.id, username, name: user.display_name, role, mustChangePassword: !!user.must_change_password, mfaRequired:!!mfa?.enabled, mfaSetupRequired:env.MFA_ENFORCE==='true'&&!mfa?.enabled } }, 200, { 'set-cookie': sessionCookie(token, SESSION_MS / 1000) });
 }
 
+async function startEmailLogin(request, env, data, expectedRole) {
+  if(!env.GMAIL_CLIENT_ID||!env.GMAIL_CLIENT_SECRET||!env.GMAIL_SENDER)throw new HttpError(503,'EMAIL_UNAVAILABLE','ระบบส่งอีเมลยังตั้งค่าไม่ครบ');
+  const refreshToken=await readGmailRefreshToken(env);if(!refreshToken)throw new HttpError(503,'EMAIL_UNAVAILABLE','ผู้ดูแลยังไม่ได้เชื่อม Gmail สำหรับส่งรหัส OTP');
+  const deviceKey=await loginDeviceKey(request,env);await checkLoginLock(env,deviceKey);await throttle(request,env,'login-email',30,900_000);
+  const username=clean(data.username,80).toLowerCase(),password=String(data.password||''),role=clean(data.role,20);
+  if(!/^[a-z0-9._-]{3,40}$/.test(username)||role!==expectedRole||!password)return rejectLogin(env,deviceKey);
+  const user=await one(env.DB,'SELECT * FROM users WHERE username=? AND role=? AND active=1',username,role);
+  const dummySalt=bytesToBase64(crypto.getRandomValues(new Uint8Array(16)));
+  const actual=await passwordHash(password,user?.salt||dummySalt,user?.iterations||PASSWORD_ITERATIONS);
+  if(!user||!equalHex(actual,user.password_hash))return rejectLogin(env,deviceKey);
+  if(!user.email||!/^\S+@\S+\.\S+$/.test(user.email))throw new HttpError(409,'EMAIL_REQUIRED','บัญชีนี้ยังไม่มีอีเมลยืนยัน กรุณาติดต่อผู้ดูแล');
+  await throttle(request,env,`email-otp-${user.id}`,3,900_000);
+  const recent=await one(env.DB,'SELECT sent_at FROM email_login_codes WHERE user_id=?',user.id);
+  if(recent&&now()-recent.sent_at<60_000)throw new HttpError(429,'OTP_WAIT','รอสักครู่ก่อนขอรหัสใหม่');
+  const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1_000_000).padStart(6,'0');
+  await run(env.DB,'INSERT INTO email_login_codes(user_id,code_hash,expires_at,attempts,sent_at) VALUES(?,?,?,0,?) ON CONFLICT(user_id) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,sent_at=excluded.sent_at',user.id,await sha256(`${env.RATE_SALT}:${user.id}:${code}`),now()+5*60_000,now());
+  try{await sendLoginCode(env,user.email,code,refreshToken);}catch{await run(env.DB,'DELETE FROM email_login_codes WHERE user_id=?',user.id);throw new HttpError(503,'EMAIL_UNAVAILABLE','ส่งรหัสไม่ได้ กรุณาติดต่อผู้ดูแลระบบ');}
+  return ok({challenge:true});
+}
+
+async function verifyEmailLogin(request,env,data,expectedRole) {
+  const deviceKey=await loginDeviceKey(request,env);await checkLoginLock(env,deviceKey);
+  await throttle(request,env,`email-otp-verify-${clean(data.username,80).toLowerCase()}`,10,900_000);
+  const username=clean(data.username,80).toLowerCase(),role=clean(data.role,20),code=String(data.code||'');
+  const user=await one(env.DB,'SELECT * FROM users WHERE username=? AND role=? AND active=1',username,role);
+  if(!user||role!==expectedRole||!/^\d{6}$/.test(code))throw new HttpError(401,'BAD_OTP','รหัสไม่ถูกต้องหรือหมดอายุ');
+  const password=String(data.password||''),actual=await passwordHash(password,user.salt,user.iterations||PASSWORD_ITERATIONS);
+  if(!password||!equalHex(actual,user.password_hash))return rejectLogin(env,deviceKey);
+  const challenge=await one(env.DB,'SELECT * FROM email_login_codes WHERE user_id=? AND expires_at>? AND attempts<5',user.id,now());
+  if(!challenge)throw new HttpError(401,'BAD_OTP','รหัสไม่ถูกต้องหรือหมดอายุ');
+  const valid=equalHex(challenge.code_hash,await sha256(`${env.RATE_SALT}:${user.id}:${code}`));
+  if(!valid){await run(env.DB,'UPDATE email_login_codes SET attempts=attempts+1 WHERE user_id=?',user.id);throw new HttpError(401,'BAD_OTP','รหัสไม่ถูกต้องหรือหมดอายุ');}
+  await run(env.DB,'DELETE FROM email_login_codes WHERE user_id=?',user.id);
+  await run(env.DB,'DELETE FROM rate_limits WHERE key=? AND (hits<? OR resets_at<=?)',deviceKey,LOGIN_FAILURE_LIMIT,now());
+  const token=hex(crypto.getRandomValues(new Uint8Array(32)));
+  await run(env.DB,'INSERT INTO sessions(token_hash,user_id,expires_at,created_at,mfa_verified) VALUES(?,?,?,?,1)',await sha256(token),user.id,now()+SESSION_MS,now());
+  await audit(env.DB,username,'email_otp_login',user.id);
+  return ok({user:{id:user.id,username,name:user.display_name,role,mustChangePassword:!!user.must_change_password,mfaRequired:false,mfaSetupRequired:false}},200,{'set-cookie':sessionCookie(token,SESSION_MS/1000)});
+}
+
+async function gmailOAuthStart(request,env){
+  const admin=await actor(request,env,true);
+  if(!env.GMAIL_CLIENT_ID||!env.GMAIL_CLIENT_SECRET||!env.GMAIL_TOKEN_KEY)throw new HttpError(503,'GMAIL_NOT_CONFIGURED','ผู้ดูแลระบบต้องตั้งค่า Gmail OAuth secrets ก่อน');
+  const state=hex(crypto.getRandomValues(new Uint8Array(32))),redirectUri=new URL('/api/admin/auth/gmail/callback',request.url).href;
+  await run(env.DB,'DELETE FROM gmail_oauth_states WHERE expires_at<=?',now());
+  await run(env.DB,'INSERT INTO gmail_oauth_states(state_hash,user_id,expires_at) VALUES(?,?,?)',await sha256(state),admin.id,now()+600_000);
+  const response=new Response(null,{status:302,headers:{location:`https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({client_id:env.GMAIL_CLIENT_ID,redirect_uri:redirectUri,response_type:'code',scope:'https://www.googleapis.com/auth/gmail.send',access_type:'offline',prompt:'consent',state})}`,'cache-control':'no-store'}});
+  await audit(env.DB,admin.username,'gmail_oauth_start',admin.id);return response;
+}
+async function gmailOAuthCallback(request,env){
+  const url=new URL(request.url),state=url.searchParams.get('state')||'',code=url.searchParams.get('code')||'';
+  if(!state||! /^[a-f0-9]{64}$/.test(state))throw new HttpError(400,'OAUTH_STATE','ยืนยันคำขอเชื่อม Gmail ไม่สำเร็จ กรุณาเริ่มใหม่');
+  const pending=await one(env.DB,'SELECT user_id FROM gmail_oauth_states WHERE state_hash=? AND expires_at>?',await sha256(state),now());
+  if(!pending)throw new HttpError(400,'OAUTH_STATE','คำขอเชื่อม Gmail หมดอายุหรือถูกใช้แล้ว กรุณาเริ่มใหม่');
+  await run(env.DB,'DELETE FROM gmail_oauth_states WHERE state_hash=?',await sha256(state));
+  const token=url.searchParams.get('error')?null:code;
+  if(!token)throw new HttpError(400,'OAUTH_DENIED','Google ไม่อนุญาตการเชื่อม Gmail');
+  const admin=await one(env.DB,"SELECT id,username FROM users WHERE id=? AND role='admin' AND active=1",pending.user_id);if(!admin)throw new HttpError(403,'FORBIDDEN','บัญชีผู้ดูแลนี้ใช้เชื่อม Gmail ไม่ได้');
+  const redirectUri=new URL('/api/admin/auth/gmail/callback',request.url).href;
+  const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code,client_id:env.GMAIL_CLIENT_ID,client_secret:env.GMAIL_CLIENT_SECRET,redirect_uri:redirectUri,grant_type:'authorization_code'})});
+  if(!response.ok)throw new HttpError(502,'OAUTH_EXCHANGE','Google ยืนยันการเชื่อม Gmail ไม่สำเร็จ');
+  const tokens=await response.json();if(!tokens.refresh_token)throw new HttpError(502,'OAUTH_REFRESH_MISSING','Google ไม่ได้ส่ง refresh token กรุณาเริ่มเชื่อมใหม่และอนุญาตอีกครั้ง');
+  await saveGmailRefreshToken(env,tokens.refresh_token,admin.username);
+  await audit(env.DB,admin.username,'gmail_oauth_connected',admin.id);
+  return new Response('<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>เชื่อม Gmail สำเร็จ · LightFix</title><body style="font:18px system-ui;max-width:40rem;margin:4rem auto;padding:1rem;color:#123b3f"><h1>เชื่อม Gmail สำเร็จ</h1><p>บัญชีผู้ส่งอีเมล OTP เชื่อมกับ LightFix แล้ว ปิดหน้านี้และกลับไปหน้าเจ้าหน้าที่ได้</p><a href="/admin">กลับหน้าเจ้าหน้าที่</a></body></html>',{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"}});
+}
+
 async function mfaLimit(env,user) {
   const key=await sha256(JSON.stringify([clean(env.RATE_SALT,150),'mfa-attempt',user.id]));
   const time=now();
@@ -455,6 +530,7 @@ async function workspace(request, env, expectedRole) {
   };
   if (admin) {
     result.users = await all(env.DB, `SELECT u.id,u.username,u.display_name,u.role,u.active,u.created_at,
+      u.email,
       COALESCE((SELECT enabled FROM mfa_accounts WHERE user_id=u.id),0) AS mfa_enabled,
       (SELECT COUNT(*) FROM reports r WHERE r.assigned_user_id=u.id) AS report_count,
       (SELECT COUNT(*) FROM jobs j WHERE j.technician_id=u.id OR j.assigned_user_id=u.id) AS job_count
@@ -494,19 +570,21 @@ async function register(env, data, expectedRole) {
   const username = clean(data.username, 80).toLowerCase();
   const name = clean(data.name, 100);
   const password = String(data.password || '');
+  const email = clean(data.email, 254).toLowerCase();
   const role = clean(data.role, 20);
   const contactInfo = clean(data.contact, 150);
-  if (!/^[a-z0-9._-]{3,40}$/.test(username) || !name || role !== expectedRole || password.length < 12 || password.length > 200 || !contactInfo) {
-    throw new HttpError(400, 'INVALID_REGISTRATION', 'ตรวจสอบชื่อผู้ใช้ ชื่อแสดง ช่องทางติดต่อ และรหัสผ่าน 12 ถึง 200 ตัวอักษร');
+  if (!/^[a-z0-9._-]{3,40}$/.test(username) || !name || role !== expectedRole || password.length < 12 || password.length > 200 || !contactInfo || !/^\S+@\S+\.\S+$/.test(email)) {
+    throw new HttpError(400, 'INVALID_REGISTRATION', 'ตรวจสอบชื่อผู้ใช้ ชื่อแสดง อีเมล ช่องทางติดต่อ และรหัสผ่าน 12 ถึง 200 ตัวอักษร');
   }
   if (await one(env.DB, 'SELECT id FROM users WHERE username=?', username)) throw new HttpError(409, 'USERNAME_EXISTS', 'ชื่อผู้ใช้นี้ถูกใช้แล้ว');
+  if (await one(env.DB, 'SELECT id FROM users WHERE email=?', email)) throw new HttpError(409, 'EMAIL_EXISTS', 'อีเมลนี้ถูกใช้กับบัญชีอื่นแล้ว');
   const salt = bytesToBase64(crypto.getRandomValues(new Uint8Array(16)));
   const iterations = PASSWORD_ITERATIONS;
   const hash = await passwordHash(password, salt, iterations);
   const userId = id(), registrationId = id(), time = now();
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO users(id,username,display_name,role,password_hash,salt,iterations,active,created_at)
-      VALUES(?,?,?,?,?,?,?,0,?)`).bind(userId, username, name, role, hash, salt, iterations, time),
+    env.DB.prepare(`INSERT INTO users(id,username,display_name,role,password_hash,salt,iterations,active,created_at,email)
+      VALUES(?,?,?,?,?,?,?,0,?,?)`).bind(userId, username, name, role, hash, salt, iterations, time, email),
     env.DB.prepare(`INSERT INTO registrations(id,user_id,requested_role,status,requested_at,contact)
       VALUES(?,?,?,'pending',?,?)`).bind(registrationId, userId, role, time, contactInfo)
   ]);
@@ -751,10 +829,12 @@ async function updateUser(request, env, userId, data) {
   if (!target) throw new HttpError(404, 'NOT_FOUND', 'ไม่พบบัญชีนี้');
   const name = clean(data.name, 100);
   const role = clean(data.role, 20);
+  const email=clean(data.email,254).toLowerCase();
   const active = data.active === false ? 0 : 1;
-  if (!name || !['admin', 'technician'].includes(role)) throw new HttpError(400, 'INVALID_ACCOUNT', 'ตรวจสอบชื่อและบทบาท');
+  if (!name || !['admin', 'technician'].includes(role) || !/^\S+@\S+\.\S+$/.test(email)) throw new HttpError(400, 'INVALID_ACCOUNT', 'ตรวจสอบชื่อ บทบาท และอีเมล');
   if (target.id === admin.id && (role !== 'admin' || !active)) throw new HttpError(400, 'SELF_LOCKOUT', 'ไม่สามารถปิดสิทธิ์ผู้ดูแลของตนเอง');
-  await run(env.DB, 'UPDATE users SET display_name=?,role=?,active=? WHERE id=?', name, role, active, userId);
+  if(await one(env.DB,'SELECT id FROM users WHERE email=? AND id<>?',email,userId))throw new HttpError(409,'EMAIL_EXISTS','อีเมลนี้ถูกใช้กับบัญชีอื่นแล้ว');
+  await run(env.DB, 'UPDATE users SET display_name=?,role=?,active=?,email=? WHERE id=?', name, role, active, email||null, userId);
   if (!active) await run(env.DB, 'DELETE FROM sessions WHERE user_id=?', userId);
   await audit(env.DB, admin.username, 'save_account', userId);
   return true;
@@ -765,15 +845,17 @@ async function createUser(request, env, data) {
   const username = clean(data.username, 80).toLowerCase();
   const name = clean(data.name, 100);
   const role = clean(data.role, 20);
-  if (!/^[a-z0-9._-]{3,40}$/.test(username) || !name || !['admin', 'technician'].includes(role)) {
-    throw new HttpError(400, 'INVALID_ACCOUNT', 'กรอกชื่อผู้ใช้ 3–40 ตัวอักษร ชื่อที่แสดง และบทบาท');
+  const email=clean(data.email,254).toLowerCase();
+  if (!/^[a-z0-9._-]{3,40}$/.test(username) || !name || !['admin', 'technician'].includes(role) || !/^\S+@\S+\.\S+$/.test(email)) {
+    throw new HttpError(400, 'INVALID_ACCOUNT', 'กรอกชื่อผู้ใช้ ชื่อที่แสดง บทบาท และอีเมลให้ถูกต้อง');
   }
+  if(await one(env.DB,'SELECT id FROM users WHERE email=?',email))throw new HttpError(409,'EMAIL_EXISTS','อีเมลนี้ถูกใช้กับบัญชีอื่นแล้ว');
   const temporaryPassword = bytesToBase64(crypto.getRandomValues(new Uint8Array(20))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
   const salt = bytesToBase64(crypto.getRandomValues(new Uint8Array(16)));
   const hash = await passwordHash(temporaryPassword, salt);
   const userId = id();
-  const result = await run(env.DB, `INSERT INTO users(id,username,display_name,role,password_hash,salt,iterations,must_change_password,active,created_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING`, userId, username, name, role, hash, salt, PASSWORD_ITERATIONS, 1, 1, now());
+  const result = await run(env.DB, `INSERT INTO users(id,username,display_name,role,password_hash,salt,iterations,must_change_password,active,created_at,email)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(username) DO NOTHING`, userId, username, name, role, hash, salt, PASSWORD_ITERATIONS, 1, 1, now(),email||null);
   if (!result.meta.changes) throw new HttpError(409, 'USERNAME_EXISTS', 'ชื่อผู้ใช้นี้ถูกใช้แล้ว');
   await audit(env.DB, admin.username, 'create_account', userId);
   return { id: userId, username, temporaryPassword };
@@ -934,8 +1016,16 @@ export default {
         return ok(created,201);
       }
       if (request.method === 'POST' && (url.pathname === '/api/auth/login' || url.pathname === '/api/admin/auth/login')) {
-        return await login(request, env, await body(request), url.pathname.startsWith('/api/admin/') ? 'admin' : 'technician');
+        const data=await body(request),expectedRole=url.pathname.startsWith('/api/admin/')?'admin':'technician';
+        const connected=!!(env.GMAIL_CLIENT_ID&&env.GMAIL_CLIENT_SECRET&&env.GMAIL_SENDER&&await one(env.DB,'SELECT id FROM gmail_oauth_tokens WHERE id=1'));
+        if(connected){const user=await one(env.DB,'SELECT id FROM users WHERE username=? AND role=? AND active=1',clean(data.username,80).toLowerCase(),expectedRole);const mfa=user?await one(env.DB,'SELECT enabled FROM mfa_accounts WHERE user_id=?',user.id):null;if(!mfa?.enabled)throw new HttpError(410,'EMAIL_OTP_REQUIRED','เข้าสู่ระบบด้วย OTP ทางอีเมล');}
+        return await login(request,env,data,expectedRole);
       }
+      if(request.method==='POST'&&url.pathname==='/api/admin/auth/gmail/start')return await gmailOAuthStart(request,env);
+      if(request.method==='GET'&&url.pathname==='/api/admin/auth/gmail/callback')return await gmailOAuthCallback(request,env);
+      if(request.method==='GET'&&url.pathname==='/api/admin/gmail/status'){const admin=await actor(request,env,true);const link=await one(env.DB,'SELECT connected_by,connected_at FROM gmail_oauth_tokens WHERE id=1');return ok({connected:!!link,sender:env.GMAIL_SENDER||'',connectedAt:link?.connected_at||null,connectedBy:link?.connected_by||admin.username,oauthConfigured:!!(env.GMAIL_CLIENT_ID&&env.GMAIL_CLIENT_SECRET&&env.GMAIL_TOKEN_KEY&&env.GMAIL_SENDER)});}
+      if(request.method==='POST'&&(url.pathname==='/api/auth/email-code'||url.pathname==='/api/admin/auth/email-code'))return await startEmailLogin(request,env,await body(request),url.pathname.startsWith('/api/admin/')?'admin':'technician');
+      if(request.method==='POST'&&(url.pathname==='/api/auth/email-verify'||url.pathname==='/api/admin/auth/email-verify'))return await verifyEmailLogin(request,env,await body(request),url.pathname.startsWith('/api/admin/')?'admin':'technician');
       if (request.method === 'POST' && (url.pathname === '/api/auth/logout' || url.pathname === '/api/admin/auth/logout')) return await logout(request, env);
       if (request.method === 'POST' && (url.pathname === '/api/auth/change-password' || url.pathname === '/api/admin/auth/change-password')) return ok(await changePassword(request, env, await body(request), url.pathname.startsWith('/api/admin/') ? 'admin' : 'technician'));
       if (request.method === 'POST' && (url.pathname === '/api/auth/register' || url.pathname === '/api/admin/auth/register')) {
@@ -969,7 +1059,7 @@ export default {
           return response;
         }
         if (u.role !== (url.pathname.startsWith('/api/admin/') ? 'admin' : 'technician')) throw new HttpError(403, 'FORBIDDEN', 'ไม่มีสิทธิ์ใช้ทางเข้านี้');
-        return ok({ id: u.id, username: u.username, name: u.display_name, role: u.role, mustChangePassword: !!u.must_change_password, mfaRequired:!!u.mfa_enabled&&!u.mfa_verified, mfaEnabled:!!u.mfa_enabled, mfaSetupRequired:env.MFA_ENFORCE==='true'&&!u.mfa_enabled });
+        return ok({ id: u.id, username: u.username, name: u.display_name, role: u.role, mustChangePassword: !!u.must_change_password, mfaRequired:!!u.mfa_enabled&&!u.mfa_verified, mfaEnabled:!!u.mfa_enabled, mfaSetupRequired:env.MFA_ENFORCE==='true'&&!u.mfa_enabled&&!u.mfa_verified });
       }
       if (request.method === 'GET' && /^\/api\/staff\/poles\/T\d{4}$/.test(url.pathname)) return ok(await staffPoleDetail(request, env, url.pathname.split('/')[4], url.searchParams.get('page')));
       if (request.method === 'GET' && url.pathname === '/api/workspace') return ok(await workspace(request, env, 'technician'));
