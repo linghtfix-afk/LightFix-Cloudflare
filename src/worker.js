@@ -846,10 +846,10 @@ async function createUser(request, env, data) {
   const name = clean(data.name, 100);
   const role = clean(data.role, 20);
   const email=clean(data.email,254).toLowerCase();
-  if (!/^[a-z0-9._-]{3,40}$/.test(username) || !name || !['admin', 'technician'].includes(role) || !/^\S+@\S+\.\S+$/.test(email)) {
+  if (!/^[a-z0-9._-]{3,40}$/.test(username) || !name || !['admin', 'technician'].includes(role) || (email && !/^\S+@\S+\.\S+$/.test(email))) {
     throw new HttpError(400, 'INVALID_ACCOUNT', 'กรอกชื่อผู้ใช้ ชื่อที่แสดง บทบาท และอีเมลให้ถูกต้อง');
   }
-  if(await one(env.DB,'SELECT id FROM users WHERE email=?',email))throw new HttpError(409,'EMAIL_EXISTS','อีเมลนี้ถูกใช้กับบัญชีอื่นแล้ว');
+  if(email&&await one(env.DB,'SELECT id FROM users WHERE email=?',email))throw new HttpError(409,'EMAIL_EXISTS','อีเมลนี้ถูกใช้กับบัญชีอื่นแล้ว');
   const temporaryPassword = bytesToBase64(crypto.getRandomValues(new Uint8Array(20))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
   const salt = bytesToBase64(crypto.getRandomValues(new Uint8Array(16)));
   const hash = await passwordHash(temporaryPassword, salt);
