@@ -447,6 +447,7 @@ async function workspace(request, env, expectedRole) {
   const notifications = await all(env.DB, `SELECT id,title,body,report_ids,created_at,read_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100`, user.id);
   const chatUnread = await one(env.DB, 'SELECT COUNT(*) AS count FROM chat_messages WHERE recipient_id=? AND read_at IS NULL', user.id);
   const result = {
+    displaySettings: await readDisplaySettings(env),
     user: { id: user.id, username: user.username, name: user.display_name, role: user.role, mfaEnabled:!!user.mfa_enabled },
     reports: reports.map(r => ({ ...publicReport(r), ...(admin ? {photoPrivacy:{hideBefore:!!r.hide_before,hideAfter:!!r.hide_after,hasBefore:!!r.before_photo_key,hasAfter:!!r.after_photo_key}} : {}), contactType: r.contact_type, contactValue: r.contact_value, reporterName: r.reporter_name,
       jobId: r.job_id, assignedId: r.assigned_user_id, instructions: r.instructions, dueAt: r.due_at })),
@@ -461,6 +462,32 @@ async function workspace(request, env, expectedRole) {
     result.registrations = await all(env.DB, `SELECT r.*,u.username,u.display_name FROM registrations r JOIN users u ON u.id=r.user_id ORDER BY r.requested_at DESC LIMIT 500`);
   }
   return result;
+}
+
+async function readDisplaySettings(env) {
+  try {
+    const row=await one(env.DB,'SELECT group_reports, show_cancel, show_photo_controls FROM display_settings WHERE id=1');
+    return {groupReports:!!row?.group_reports,showCancel:!!row?.show_cancel,showPhotoControls:row ? !!row.show_photo_controls : true};
+  } catch(error) {
+    // During a staged deployment the new table or column may not exist yet.
+    if (!/no such (?:table|column).*display_settings|no such column.*show_photo_controls/i.test(String(error.message))) throw error;
+    return {groupReports:true,showCancel:false,showPhotoControls:true};
+  }
+}
+
+async function updateDisplaySettings(request,env) {
+  const user=await actor(request,env,true), data=await body(request);
+  const columns={groupReports:'group_reports',showCancel:'show_cancel',showPhotoControls:'show_photo_controls'};
+  if(!Object.hasOwn(columns,data.setting)||typeof data.value!=='boolean') throw new HttpError(400,'INVALID_SETTINGS','ตรวจสอบการตั้งค่าแล้วลองอีกครั้ง');
+  try {
+    const result=await run(env.DB,`UPDATE display_settings SET ${columns[data.setting]}=? WHERE id=1`,Number(data.value));
+    if(!result.meta?.changes) throw new HttpError(503,'SETTINGS_NOT_READY','ยังไม่ได้ตั้งค่าฐานข้อมูล กรุณาติดต่อผู้ดูแลระบบ');
+  } catch(error) {
+    if(/no such (?:table|column)/i.test(String(error.message))) throw new HttpError(503,'SETTINGS_NOT_READY','ยังไม่ได้ตั้งค่าฐานข้อมูล กรุณาติดต่อผู้ดูแลระบบ');
+    throw error;
+  }
+  await audit(env.DB,user.username,'update_display_settings','display',JSON.stringify(data));
+  return readDisplaySettings(env);
 }
 
 async function register(env, data, expectedRole) {
@@ -947,6 +974,8 @@ export default {
       if (request.method === 'GET' && /^\/api\/staff\/poles\/T\d{4}$/.test(url.pathname)) return ok(await staffPoleDetail(request, env, url.pathname.split('/')[4], url.searchParams.get('page')));
       if (request.method === 'GET' && url.pathname === '/api/workspace') return ok(await workspace(request, env, 'technician'));
       if (request.method === 'GET' && url.pathname === '/api/admin/workspace') return ok(await workspace(request, env, 'admin'));
+      if (request.method === 'GET' && url.pathname === '/api/display-settings') { await actor(request,env); return ok(await readDisplaySettings(env)); }
+      if (request.method === 'POST' && url.pathname === '/api/admin/display-settings') return ok(await updateDisplaySettings(request,env));
       if (request.method === 'GET' && url.pathname === '/api/admin/line') { await actor(request,env,true); return ok(await lineStatus(request,env)); }
       if (request.method === 'POST' && url.pathname === '/api/admin/line/select') {
         await actor(request,env,true);
