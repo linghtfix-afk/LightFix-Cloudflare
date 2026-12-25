@@ -1063,8 +1063,12 @@ body[data-view=tracking] .site-footer .shell>span:last-child{display:none}
 .queue-inline-actions .button{flex:1 1 160px;min-height:50px}
 @media(max-width:639px){
   #staff-content[data-view=reports] .queue-toolbar{grid-template-columns:minmax(0,1fr);gap:14px;margin:22px 0 14px}
-  .queue-summary-row{gap:8px;padding:12px}
-  .queue-summary-row>.button{min-height:42px;padding:8px 10px}
+  .queue-summary-row{grid-template-columns:minmax(0,1fr);gap:12px;padding:14px}
+  .queue-summary-row>.button{justify-self:start;min-height:44px;max-width:100%;padding:8px 14px;white-space:normal;text-align:center}
+  .queue-summary-copy{gap:5px;overflow-wrap:break-word}
+  .queue-summary-copy .record-photo-links{overflow-wrap:anywhere}
+  .overview-report-row:has(.queue-cancel-report){grid-template-columns:minmax(0,1fr)}
+  .overview-report-row>.queue-cancel-report{justify-self:start;min-height:44px}
   .queue-inline-actions{display:grid;grid-template-columns:minmax(0,1fr)}
   .queue-inline-actions .button{width:100%}
 }

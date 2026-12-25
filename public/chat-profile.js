@@ -20,7 +20,7 @@ export async function prepareAvatar(file) {
   finally{URL.revokeObjectURL(source);}
 }
 
-export function profileEditor(root,onSaved) {
+export function profileEditor(root,onSaved,adminSettings=null) {
   let dialog,busy=false,loading=false,disposed=false;
   async function open(){
     if(loading||disposed)return;
@@ -30,7 +30,12 @@ export function profileEditor(root,onSaved) {
       const me=await api('/api/chat/profile');if(disposed)return;
       dialog=document.createElement('dialog');dialog.className='dialog chat-profile-dialog';dialog.setAttribute('aria-labelledby','chat-profile-title');
       dialog.innerHTML=`<form><div class="chat-profile-title"><h2 id="chat-profile-title">โปรไฟล์ของฉัน</h2><button class="button outline" type="button" data-close>${uiIcon('close',20)} ปิด</button></div><p class="muted chat-profile-intro">ชื่อและรูปนี้แสดงให้เจ้าหน้าที่และช่างในทีมเห็น</p><div class="chat-profile-photo"><span class="chat-avatar">${avatarMarkup(me)}</span><div class="chat-profile-photo-actions"><label class="button outline" for="profile-photo">เลือกรูปใหม่</label><input class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" id="profile-photo"><button class="button ghost" type="button" data-remove>ลบรูปโปรไฟล์</button></div></div><p class="muted chat-profile-help">ระบบครอบรูปตรงกลางเป็นสี่เหลี่ยมและย่อก่อนส่ง</p><div class="chat-profile-account"><strong>${esc(me.display_name)}</strong><p>ชื่อผู้ใช้: ${esc(me.username)}</p><span class="muted">ใช้ชื่อตามบัญชี เปลี่ยนได้เฉพาะรูปโปรไฟล์</span></div><p class="field-error" role="status" data-error></p><button class="button primary chat-profile-save" type="submit">บันทึกโปรไฟล์</button></form>`;
+      if(adminSettings){
+        adminSettings.settings=adminSettings.getSettings();
+        dialog.querySelector('.chat-profile-account').insertAdjacentHTML('afterend',`<section class="profile-display-settings" aria-labelledby="display-settings-title"><h3 id="display-settings-title">การแสดงผลของทีม</h3><p class="muted">การเปลี่ยนแปลงมีผลกับทุกคน</p><label class="profile-setting"><span><strong>รวมการ์ดตามเสา</strong><small>รวมเรื่องของเสาเดียวกันในการ์ดเดียว ทั้งเจ้าหน้าที่และช่าง</small></span><input type="checkbox" role="switch" data-setting="groupReports" ${adminSettings.settings?.groupReports?'checked':''}></label><label class="profile-setting"><span><strong>แสดงปุ่มยกเลิกเรื่อง</strong><small>แสดงถังขยะสำหรับเจ้าหน้าที่เท่านั้น</small></span><input type="checkbox" role="switch" data-setting="showCancel" ${adminSettings.settings?.showCancel?'checked':''}></label><label class="profile-setting"><span><strong>แสดงปุ่มจัดการการแสดงรูป</strong><small>ให้เจ้าหน้าที่เลือกซ่อนรูปจากหน้าสาธารณะได้</small></span><input type="checkbox" role="switch" data-setting="showPhotoControls" ${adminSettings.settings?.showPhotoControls?'checked':''}></label><p class="profile-settings-status" role="status" aria-live="polite"></p></section>`);
+      }
       root.append(dialog);const current=dialog,form=current.querySelector('form'),status=current.querySelector('[data-error]'),save=current.querySelector('[type=submit]');
+      if(adminSettings){let settings={...adminSettings.settings};const switches=[...current.querySelectorAll('[data-setting]')],message=current.querySelector('.profile-settings-status');switches.forEach(input=>input.addEventListener('change',async()=>{switches.forEach(item=>item.disabled=true);message.textContent='กำลังบันทึก…';try{settings=await post('/api/admin/display-settings',{setting:input.dataset.setting,value:input.checked});adminSettings.settings=settings;adminSettings.onSettingsSaved(settings);message.textContent='บันทึกแล้ว ทุกคนจะเห็นการตั้งค่านี้';}catch(error){input.checked=!!settings[input.dataset.setting];message.textContent=error.message+' กรุณาลองอีกครั้ง';}finally{switches.forEach(item=>item.disabled=false);}}));}
       let photo,removePhoto=false;
       const setBusy=value=>{busy=value;save.disabled=value;current.querySelectorAll('[data-close],[data-remove],input').forEach(e=>e.disabled=value);};
       current.querySelector('[data-close]').onclick=()=>{if(!busy)current.close();};

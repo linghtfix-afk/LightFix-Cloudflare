@@ -20,6 +20,15 @@ export function groupQueueReports(rows, jobs = [], users = [], poles = [], statu
     groupReports(rows.filter(report => report.status === reportStatus), jobs, users, poles));
 }
 
+// Presentation only: retain grouped work data for a future display toggle.
+export function reportCards(groups, separate = true) {
+  if (!separate) return groups;
+  return groups.flatMap(group => group.reports.map(report => ({
+    ...group, reports: [report], open: report.status < 2 ? [report] : [],
+    urgent: /สายไฟ|เสาหรือโคมชำรุด/.test(report.symptom || ''), firstAt: report.at
+  })));
+}
+
 export function readFilters(storage, key) {
   try { const value = JSON.parse(storage.getItem(key) || '{}'); return { reportStatus: ['open','0','1','2','3','all'].includes(value.reportStatus) ? value.reportStatus : 'open', reportQuery: typeof value.reportQuery === 'string' ? value.reportQuery.slice(0,100) : '', poleQuery: typeof value.poleQuery === 'string' ? value.poleQuery.slice(0,100) : '', userQuery: typeof value.userQuery === 'string' ? value.userQuery.slice(0,100) : '' }; }
   catch { return { reportStatus:'open', reportQuery:'', poleQuery:'', userQuery:'' }; }

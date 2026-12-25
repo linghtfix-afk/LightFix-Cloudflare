@@ -160,6 +160,7 @@
 .chat-profile-account{padding:18px 20px;border-radius:16px;background:var(--page)}
 .chat-profile-account strong{font-size:1.25rem}
 .chat-profile-account p{margin:8px 0}
+.profile-display-settings{border-top:1px solid var(--line);margin-top:20px;padding-top:18px}.profile-display-settings h3{font-size:1.05rem;margin:0 0 4px}.profile-display-settings>p{margin:0 0 10px}.profile-setting{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 0;border-bottom:1px solid var(--line);cursor:pointer}.profile-setting span{display:grid;gap:4px}.profile-setting small{font-size:.88rem;line-height:1.5;color:var(--muted)}.profile-setting input{appearance:none;flex:none;width:48px;height:28px;border-radius:20px;background:#718783;position:relative;cursor:pointer}.profile-setting input:before{content:'';position:absolute;top:4px;left:4px;width:20px;height:20px;border-radius:50%;background:white;transition:transform .15s}.profile-setting input:checked{background:var(--green)}.profile-setting input:checked:before{transform:translateX(20px)}.profile-setting input:focus-visible{outline:3px solid var(--green);outline-offset:3px}.profile-setting input:disabled{opacity:.55}.profile-settings-status{min-height:1.4em;font-size:.85rem;margin-top:10px!important}
 .chat-profile-dialog [data-error]:empty{display:none}
 .chat-profile-save{width:100%;min-height:54px;margin-top:22px}
 @media(max-width:760px){
